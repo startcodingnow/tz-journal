@@ -1,0 +1,466 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Models;
+
+class Trade
+{
+    /**
+     * Aggregate stats over a user's closed trades.
+     *
+     * @return array<string, mixed>
+     */
+    public static function statsFor(int $userId, int $accountId = 0, ?string $startUtc = null, ?string $endUtc = null, bool $activeOnly = false): array
+    {
+        $sql = 'SELECT
+                COUNT(*) AS trades,
+                COALESCE(SUM(net_pnl), 0) AS net_pnl,
+                COALESCE(SUM(gross_pnl), 0) AS gross_pnl,
+                COALESCE(SUM(commission), 0) AS commission,
+                COALESCE(SUM(CASE WHEN net_pnl > 0 THEN 1 ELSE 0 END), 0) AS wins,
+                COALESCE(SUM(CASE WHEN net_pnl < 0 THEN 1 ELSE 0 END), 0) AS losses,
+                COALESCE(SUM(CASE WHEN net_pnl > 0 THEN net_pnl END), 0) AS gross_profit,
+                COALESCE(SUM(CASE WHEN net_pnl < 0 THEN net_pnl END), 0) AS gross_loss,
+                COALESCE(MAX(net_pnl), 0) AS best,
+                COALESCE(MIN(net_pnl), 0) AS worst
+             FROM trades
+             WHERE user_id = ? AND is_open = 0';
+        $params = [$userId];
+        if ($accountId > 0) {
+            $sql .= ' AND account_id = ?';
+            $params[] = $accountId;
+        }
+        $sql .= self::activeAccountSql($activeOnly, $accountId);
+        if ($startUtc !== null) {
+            $sql .= ' AND exit_at >= ?';
+            $params[] = $startUtc;
+        }
+        if ($endUtc !== null) {
+            $sql .= ' AND exit_at <= ?';
+            $params[] = $endUtc;
+        }
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        $s = $stmt->fetch() ?: [];
+
+        $trades = (int)($s['trades'] ?? 0);
+        $wins = (int)($s['wins'] ?? 0);
+        $losses = (int)($s['losses'] ?? 0);
+        $grossProfit = (float)($s['gross_profit'] ?? 0);
+        $grossLoss = (float)($s['gross_loss'] ?? 0);
+
+        $s['trades'] = $trades;
+        $s['wins'] = $wins;
+        $s['losses'] = $losses;
+        $s['win_rate'] = $trades > 0 ? round($wins / $trades * 100, 1) : null;
+        $s['profit_factor'] = $grossLoss < 0
+            ? round($grossProfit / abs($grossLoss), 2)
+            : ($grossProfit > 0 ? null : 0.0);
+        $s['avg_win'] = $wins > 0 ? round($grossProfit / $wins, 2) : null;
+        $s['avg_loss'] = $losses > 0 ? round($grossLoss / $losses, 2) : null;
+        $s['best'] = (float)($s['best'] ?? 0);
+        $s['worst'] = (float)($s['worst'] ?? 0);
+
+        return $s;
+    }
+
+    public static function openCount(int $userId, int $accountId = 0, bool $activeOnly = false): int
+    {
+        $sql = 'SELECT COUNT(*) AS c FROM trades WHERE user_id = ? AND is_open = 1';
+        $params = [$userId];
+        if ($accountId > 0) {
+            $sql .= ' AND account_id = ?';
+            $params[] = $accountId;
+        }
+        $sql .= self::activeAccountSql($activeOnly, $accountId);
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        return (int)$stmt->fetch()['c'];
+    }
+
+    /**
+     * Most recent trades (closed or open) with joined instrument/account info.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function recent(int $userId, int $limit = 10, int $accountId = 0, bool $activeOnly = false): array
+    {
+        $sql = 'SELECT t.id, t.side, t.quantity, t.entry_price, t.exit_price, t.entry_at, t.exit_at,
+                    t.net_pnl, t.is_open, i.symbol, a.name AS account_name
+             FROM trades t
+             JOIN instruments i ON i.id = t.instrument_id
+             JOIN accounts a ON a.id = t.account_id
+             WHERE t.user_id = ?';
+        $params = [$userId];
+        if ($accountId > 0) {
+            $sql .= ' AND t.account_id = ?';
+            $params[] = $accountId;
+        }
+        $sql .= self::activeAccountSql($activeOnly, $accountId, 't.account_id');
+        $sql .= ' ORDER BY COALESCE(t.exit_at, t.entry_at) DESC LIMIT ' . (int)$limit;
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Trades matching the given filters, newest first.
+     *
+     * @param array<string, mixed> $filters
+     * @return array<int, array<string, mixed>>
+     */
+    public static function filtered(int $userId, array $filters, int $limit = 200): array
+    {
+        [$where, $params] = self::filterWhere($userId, $filters);
+
+        $stmt = db()->prepare(
+            'SELECT t.*, i.symbol, a.name AS account_name
+             FROM trades t
+             JOIN instruments i ON i.id = t.instrument_id
+             JOIN accounts a ON a.id = t.account_id
+             WHERE ' . implode(' AND ', $where) . '
+             ORDER BY COALESCE(t.exit_at, t.entry_at) DESC
+             LIMIT ' . (int)$limit
+        );
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Aggregate totals over the filtered set (closed trades only).
+     *
+     * @param array<string, mixed> $filters
+     * @return array<string, mixed>
+     */
+    public static function filteredTotals(int $userId, array $filters): array
+    {
+        [$where, $params] = self::filterWhere($userId, $filters);
+
+        $stmt = db()->prepare(
+            'SELECT
+                COUNT(*) AS trades,
+                COALESCE(SUM(net_pnl), 0) AS net_pnl,
+                COALESCE(SUM(gross_pnl), 0) AS gross_pnl,
+                COALESCE(SUM(commission), 0) AS commission,
+                COALESCE(SUM(CASE WHEN net_pnl > 0 THEN 1 ELSE 0 END), 0) AS wins,
+                COALESCE(SUM(CASE WHEN net_pnl < 0 THEN 1 ELSE 0 END), 0) AS losses
+             FROM trades t
+             WHERE ' . implode(' AND ', $where) . ' AND t.is_open = 0'
+        );
+        $stmt->execute($params);
+        $row = $stmt->fetch() ?: [];
+        $row['trades'] = (int)($row['trades'] ?? 0);
+        $row['wins'] = (int)($row['wins'] ?? 0);
+        $row['losses'] = (int)($row['losses'] ?? 0);
+        $row['net_pnl'] = (float)($row['net_pnl'] ?? 0);
+        $row['gross_pnl'] = (float)($row['gross_pnl'] ?? 0);
+        $row['commission'] = (float)($row['commission'] ?? 0);
+        return $row;
+    }
+
+    /**
+     * @param array<string, mixed> $filters
+     * @return array{0: string[], 1: array<int, mixed>}
+     */
+    private static function filterWhere(int $userId, array $filters): array
+    {
+        $where = ['t.user_id = ?'];
+        $params = [$userId];
+
+        if (!empty($filters['account_id'])) {
+            $where[] = 't.account_id = ?';
+            $params[] = (int)$filters['account_id'];
+        }
+        if (!empty($filters['instrument_id'])) {
+            $where[] = 't.instrument_id = ?';
+            $params[] = (int)$filters['instrument_id'];
+        }
+        if (!empty($filters['side'])) {
+            $where[] = 't.side = ?';
+            $params[] = (string)$filters['side'];
+        }
+        if (!empty($filters['date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$filters['date'])) {
+            // Filter by the New York calendar day of the trade's exit.
+            $et = new \DateTimeZone('America/New_York');
+            $utc = new \DateTimeZone('UTC');
+            $dayStart = (new \DateTimeImmutable($filters['date'] . ' 00:00:00', $et))->setTimezone($utc);
+            $dayEnd = (new \DateTimeImmutable($filters['date'] . ' 23:59:59', $et))->setTimezone($utc);
+            $where[] = 't.is_open = 0';
+            $where[] = 't.exit_at >= ?';
+            $params[] = $dayStart->format('Y-m-d H:i:s');
+            $where[] = 't.exit_at <= ?';
+            $params[] = $dayEnd->format('Y-m-d H:i:s');
+        }
+
+        return [$where, $params];
+    }
+
+    /**
+     * Closed trades whose exit falls inside a UTC window (optionally one account).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function closedBetweenUTC(int $userId, string $startUtc, string $endUtc, int $accountId = 0): array
+    {
+        $sql = 'SELECT t.exit_at, t.net_pnl, t.commission
+                FROM trades t
+                WHERE t.user_id = ? AND t.is_open = 0 AND t.exit_at >= ? AND t.exit_at <= ?';
+        $params = [$userId, $startUtc, $endUtc];
+        if ($accountId > 0) {
+            $sql .= ' AND t.account_id = ?';
+            $params[] = $accountId;
+        }
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function findForUser(int $userId, int $id): ?array
+    {
+        $stmt = db()->prepare(
+            'SELECT t.*, i.symbol, i.point_value, a.name AS account_name
+             FROM trades t
+             JOIN instruments i ON i.id = t.instrument_id
+             JOIN accounts a ON a.id = t.account_id
+             WHERE t.id = ? AND t.user_id = ?'
+        );
+        $stmt->execute([$id, $userId]);
+        return $stmt->fetch() ?: null;
+    }
+
+    /**
+     * Closed journal trades with instrument and account names — the charts list.
+     * Optionally bounded to a UTC window (by entry time).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function journalForCharts(int $userId, ?string $fromUtc = null, ?string $toUtc = null): array
+    {
+        $sql = 'SELECT t.id, t.account_id, t.instrument_id, t.side, t.quantity,
+                       t.entry_price, t.exit_price, t.entry_at, t.exit_at,
+                       t.points, t.commission, t.net_pnl, t.created_from,
+                       i.symbol, a.name AS account_name
+                FROM trades t
+                JOIN instruments i ON i.id = t.instrument_id
+                JOIN accounts a ON a.id = t.account_id
+                WHERE t.user_id = ? AND t.is_open = 0';
+        $params = [$userId];
+        if ($fromUtc !== null) {
+            $sql .= ' AND t.entry_at >= ?';
+            $params[] = $fromUtc;
+        }
+        if ($toUtc !== null) {
+            $sql .= ' AND t.entry_at <= ?';
+            $params[] = $toUtc;
+        }
+        $sql .= ' ORDER BY t.entry_at DESC, t.id DESC';
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Closed trades with entry/exit time, net, side, R and symbol — ordered by exit.
+     * Source for charts, drawdown, streaks and insights. Optionally limited to a
+     * UTC exit window or one account.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function closedForCharts(int $userId, int $accountId = 0, ?string $startUtc = null, ?string $endUtc = null, bool $activeOnly = false): array
+    {
+        $sql = 'SELECT t.entry_at, t.exit_at, t.net_pnl, t.side, t.r_multiple, i.symbol
+                FROM trades t
+                JOIN instruments i ON i.id = t.instrument_id
+                WHERE t.user_id = ? AND t.is_open = 0';
+        $params = [$userId];
+        if ($accountId > 0) {
+            $sql .= ' AND t.account_id = ?';
+            $params[] = $accountId;
+        }
+        $sql .= self::activeAccountSql($activeOnly, $accountId, 't.account_id');
+        if ($startUtc !== null) {
+            $sql .= ' AND t.exit_at >= ?';
+            $params[] = $startUtc;
+        }
+        if ($endUtc !== null) {
+            $sql .= ' AND t.exit_at <= ?';
+            $params[] = $endUtc;
+        }
+        $sql .= ' ORDER BY t.exit_at ASC, t.id ASC';
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Realized net per account inside a UTC window (prop daily limits).
+     *
+     * @return array<int, float> account_id => net
+     */
+    public static function netByAccountBetweenUTC(int $userId, string $startUtc, string $endUtc): array
+    {
+        $stmt = db()->prepare(
+            'SELECT account_id, COALESCE(SUM(net_pnl), 0) FROM trades
+             WHERE user_id = ? AND is_open = 0 AND exit_at >= ? AND exit_at <= ?
+             GROUP BY account_id'
+        );
+        $stmt->execute([$userId, $startUtc, $endUtc]);
+        $out = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_KEY_PAIR) as $id => $net) {
+            $out[(int)$id] = (float)$net;
+        }
+        return $out;
+    }
+
+    /**
+     * Insert a manual trade from pre-validated, pre-computed fields.
+     *
+     * @param array<string, mixed> $f
+     */
+    public static function createManual(int $userId, array $f): int
+    {
+        db()->prepare(
+            'INSERT INTO trades
+                (user_id, account_id, instrument_id, raw_symbol, side, quantity, entry_price, exit_price,
+                 entry_at, exit_at, is_open, stop_price, points, gross_pnl, commission, net_pnl,
+                 r_multiple, created_from, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $userId,
+            $f['account_id'],
+            $f['instrument_id'],
+            $f['raw_symbol'],
+            $f['side'],
+            $f['quantity'],
+            $f['entry_price'],
+            $f['exit_price'],
+            $f['entry_at'],
+            $f['exit_at'],
+            $f['is_open'],
+            $f['stop_price'],
+            $f['points'],
+            $f['gross_pnl'],
+            $f['commission'],
+            $f['net_pnl'],
+            $f['r_multiple'],
+            'manual',
+            $f['notes'],
+        ]);
+        return (int)db()->lastInsertId();
+    }
+
+    /**
+     * Update a trade. Imported trades keep their numbers (source of truth: raw fills);
+     * manual trades are fully editable.
+     *
+     * @param array<string, mixed> $trade
+     * @param array<string, mixed> $f
+     */
+    public static function updateManual(array $trade, array $f): void
+    {
+        if ($trade['created_from'] === 'import') {
+            db()->prepare('UPDATE trades SET notes = ? WHERE id = ? AND user_id = ?')
+                ->execute([$f['notes'], $trade['id'], $trade['user_id']]);
+            return;
+        }
+
+        db()->prepare(
+            'UPDATE trades SET
+                account_id = ?, instrument_id = ?, raw_symbol = ?, side = ?, quantity = ?,
+                entry_price = ?, exit_price = ?, entry_at = ?, exit_at = ?, is_open = ?,
+                stop_price = ?, points = ?, gross_pnl = ?, commission = ?, net_pnl = ?, r_multiple = ?, notes = ?
+             WHERE id = ? AND user_id = ?'
+        )->execute([
+            $f['account_id'],
+            $f['instrument_id'],
+            $f['raw_symbol'],
+            $f['side'],
+            $f['quantity'],
+            $f['entry_price'],
+            $f['exit_price'],
+            $f['entry_at'],
+            $f['exit_at'],
+            $f['is_open'],
+            $f['stop_price'],
+            $f['points'],
+            $f['gross_pnl'],
+            $f['commission'],
+            $f['net_pnl'],
+            $f['r_multiple'],
+            $f['notes'],
+            $trade['id'],
+            $trade['user_id'],
+        ]);
+    }
+
+    public static function deleteForUser(int $userId, int $tradeId): void
+    {
+        // executions.trade_id is set to NULL by its FK; screenshot rows cascade.
+        db()->prepare('DELETE FROM trades WHERE id = ? AND user_id = ?')->execute([$tradeId, $userId]);
+    }
+
+    /**
+     * Closed-trade summary (net + count) inside a UTC exit window.
+     *
+     * @return array{net: float, trades: int}
+     */
+    public static function closedSummaryBetweenUTC(int $userId, int $accountId, string $startUtc, string $endUtc, bool $activeOnly = false): array
+    {
+        $sql = 'SELECT COALESCE(SUM(net_pnl), 0) AS net, COUNT(*) AS trades
+                FROM trades
+                WHERE user_id = ? AND is_open = 0 AND exit_at >= ? AND exit_at <= ?';
+        $params = [$userId, $startUtc, $endUtc];
+        if ($accountId > 0) {
+            $sql .= ' AND account_id = ?';
+            $params[] = $accountId;
+        }
+        $sql .= self::activeAccountSql($activeOnly, $accountId);
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        $row = $stmt->fetch() ?: [];
+        return ['net' => (float)($row['net'] ?? 0), 'trades' => (int)($row['trades'] ?? 0)];
+    }
+
+    /**
+     * Net / trades / wins per side over closed trades.
+     *
+     * @return array<string, array{net: float, trades: int, wins: int}>
+     */
+    public static function netBySide(int $userId, int $accountId = 0, bool $activeOnly = false): array
+    {
+        $sql = 'SELECT side, COALESCE(SUM(net_pnl), 0) AS net, COUNT(*) AS trades,
+                    COALESCE(SUM(CASE WHEN net_pnl > 0 THEN 1 ELSE 0 END), 0) AS wins
+             FROM trades
+             WHERE user_id = ? AND is_open = 0';
+        $params = [$userId];
+        if ($accountId > 0) {
+            $sql .= ' AND account_id = ?';
+            $params[] = $accountId;
+        }
+        $sql .= self::activeAccountSql($activeOnly, $accountId);
+        $sql .= ' GROUP BY side';
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        $out = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $out[(string)$row['side']] = [
+                'net' => (float)$row['net'],
+                'trades' => (int)$row['trades'],
+                'wins' => (int)$row['wins'],
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * SQL fragment for "all accounts" aggregates: with $activeOnly, exclude
+     * trades of archived accounts. A specific account filter makes it moot.
+     */
+    private static function activeAccountSql(bool $activeOnly, int $accountId, string $col = 'account_id'): string
+    {
+        return ($activeOnly && $accountId === 0)
+            ? " AND $col IN (SELECT id FROM accounts WHERE is_active = 1)"
+            : '';
+    }
+}

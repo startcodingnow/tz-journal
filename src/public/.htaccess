@@ -1,0 +1,21 @@
+RewriteEngine On
+
+# Force HTTPS (Hostinger provides free SSL — uncomment after the certificate is active)
+# RewriteCond %{HTTPS} off
+# RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# Security headers (skipped gracefully if mod_headers is unavailable)
+<IfModule mod_headers.c>
+    Header always set X-Frame-Options "DENY"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Send everything that is not a real file or directory through the front controller.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]
+
+# Allow CSV imports and trade screenshot uploads.
+php_value upload_max_filesize 10M
+php_value post_max_size 12M

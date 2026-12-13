@@ -1,0 +1,74 @@
+# TZ Journal
+
+A self-hosted trading journal for CME futures — TradeZella-style dashboards in
+plain PHP 8 + MySQL/MariaDB. No framework, no Composer, no build step:
+upload it to any PHP host and it runs.
+
+## Features
+
+| Area | What you get |
+|---|---|
+| **Dashboard** | 18 performance, trade-quality, risk and cost tiles; equity curve and drawdown charts; time-of-day and weekday analytics; date + account filters |
+| **Return math** | Time-weighted return (TWR) with flow-linked segmentation — deposits/withdrawals never distort performance |
+| **Calendar** | Monthly view with daily P&L, weekly column, mood dots and a per-day journal |
+| **Insights** | Auto-generated behavioral findings: win-rate by hour/weekday, streaks, R-multiple and duration breakdowns, tag analysis |
+| **Charts** | Every trade on candles (TradingView Lightweight Charts, vendored): entry/exit markers, price lines, session-to-multi-year context from imported bar history, fullscreen |
+| **Prop-firm tracking** | Payouts ledger with paid/pending/denied lifecycle, provider-level costs (evals, resets), per-firm net position, **CSV tax export** (semicolon + German amounts by default) |
+| **Accounts** | Multi-broker, grouped by provider; starting balances, deposits/withdrawals, per-account fees and limits; one-click archive for dead accounts |
+| **Imports** | Four NinjaTrader formats, one drop zone, auto-detected: executions grid, web-app Orders report, trade packages, and 1-minute bar history — all with **stacked dedup** (re-drops are always free) and **self-aligning clocks** |
+| **Multi-user** | Admin + isolated members; brute-force lockout, password policy, forced first-login change; per-user data wipe |
+
+## Quick start
+
+**Docker (local sandbox):**
+
+```bash
+docker compose up -d
+# open http://localhost:8080 — the installer runs once, create your admin
+```
+
+**Any PHP web host:** upload the app, point the domain's document root at
+`public/`, put your database credentials into `app/config.php`, open the site.
+The installer creates the schema and your first admin account — then drop your
+broker exports on the Import page.
+
+Full guides: **[INSTALL.md](INSTALL.md)** (setup, both paths),
+**[IMPORTS.md](IMPORTS.md)** (the import workflow and its self-healing clocks),
+**[RUNBOOK.md](RUNBOOK.md)** (Docker operations, backups, tests, PHPStan).
+
+## Architecture
+
+Vanilla MVC: `public/index.php` → `app/Router.php` → Controllers →
+Models/Services → Views. PDO prepared statements throughout; timestamps stored
+UTC, displayed America/New_York; market data shared across users in one
+`market_bars` table with pre-built higher timeframes. The schema lives in
+`app/schema.sql`; the installer applies it.
+
+```
+src/
+├── app/        Controllers, Models, Services, Views, support helpers
+├── public/     web root (only this is ever reachable by browser)
+└── tests/      CLI test suite (php tests/run.php) — HTTP-blocked
+storage/        screenshots, outside the web root (create next to src/)
+```
+
+## Requirements
+
+- PHP 8.1+ (pdo_mysql), MySQL 5.7+/MariaDB 10.4+ (utf8mb4)
+- Apache with `mod_rewrite` (or nginx with an equivalent front-controller rule)
+- No shell access needed on the host; no Composer, no npm
+
+## Testing & quality
+
+```bash
+docker exec tz-web php /var/www/html/tests/run.php   # 30 contract tests, no DB needed
+```
+
+TWR, market-bar aggregation, clock alignment and fingerprint dedup are covered
+by pure contract tests; the tree is kept at **PHPStan level 5: zero errors**
+(see RUNBOOK for the invocation).
+
+## License
+
+[MIT](LICENSE) — use it, modify it, deploy it. No warranty; it is your book,
+verify it against your broker.

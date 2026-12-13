@@ -1,0 +1,243 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Models\Account;
+use App\Models\Trade;
+
+class DashboardController
+{
+    public function index(): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        $accountId = (int)($_GET['account_id'] ?? 0);
+
+        // Active-accounts toggle: default ON — "All accounts" aggregates exclude
+        // archived accounts. Unchecking includes them everywhere on this page.
+        $activeOnly = (string)($_GET['active'] ?? '1') !== '0';
+
+        // Optional ET date range (realized / exit dates). Empty = all-time.
+        $from = (string)($_GET['from'] ?? '');
+        $to = (string)($_GET['to'] ?? '');
+        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) ? $from : '';
+        $to = preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) ? $to : '';
+
+        $et = new \DateTimeZone('America/New_York');
+        $utc = new \DateTimeZone('UTC');
+        $startUtc = null;
+        $endUtc = null;
+        if ($from !== '') {
+            $startUtc = (new \DateTimeImmutable($from . ' 00:00:00', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
+        }
+        if ($to !== '') {
+            $endUtc = (new \DateTimeImmutable($to . ' 23:59:59', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
+        }
+
+        $stats = Trade::statsFor($userId, $accountId, $startUtc, $endUtc, $activeOnly);
+        $openCount = Trade::openCount($userId, $accountId, $activeOnly);
+        $recent = Trade::recent($userId, 8, $accountId, $activeOnly);
+        $closed = Trade::closedForCharts($userId, $accountId, $startUtc, $endUtc, $activeOnly);
+
+        // Aggregate by ET day (realized), ET weekday/hour (by entry time).
+        $et = new \DateTimeZone('America/New_York');
+        $byDay = [];
+        $byWeekday = array_fill(0, 7, 0.0);
+        $byHour = array_fill(0, 24, 0.0);
+
+        foreach ($closed as $t) {
+            $net = (float)$t['net_pnl'];
+            $exit = new \DateTimeImmutable($t['exit_at'], new \DateTimeZone('UTC'));
+            $entry = new \DateTimeImmutable($t['entry_at'], new \DateTimeZone('UTC'));
+
+            $dayKey = $exit->setTimezone($et)->format('Y-m-d');
+            $byDay[$dayKey] = round(($byDay[$dayKey] ?? 0.0) + $net, 2);
+
+            $entryEt = $entry->setTimezone($et);
+            $byWeekday[(int)$entryEt->format('w')] = round($byWeekday[(int)$entryEt->format('w')] + $net, 2);
+            $byHour[(int)$entryEt->format('G')] = round($byHour[(int)$entryEt->format('G')] + $net, 2);
+        }
+        ksort($byDay);
+
+        // Day-level stats (for the Day win % tile) and the win/loss ratio.
+        $tradingDays = count($byDay);
+        $greenDays = 0;
+        foreach ($byDay as $dayNet) {
+            if ($dayNet > 0) {
+                $greenDays++;
+            }
+        }
+        $stats['day_win_pct'] = $tradingDays > 0 ? round($greenDays / $tradingDays * 100, 1) : null;
+        $stats['win_loss_ratio'] = ($stats['avg_win'] !== null && $stats['avg_loss'] !== null && (float)$stats['avg_loss'] < 0)
+            ? round((float)$stats['avg_win'] / abs((float)$stats['avg_loss']), 2)
+            : null;
+
+        // Equity curve: cumulative net by realized day, plus drawdown from the peak.
+        $equityLabels = [];
+        $equityValues = [];
+        $ddLabels = [];
+        $ddValues = [];
+        $cum = 0.0;
+        $peak = 0.0;
+        $maxDrawdown = 0.0;
+        $currentDrawdown = 0.0;
+        foreach ($byDay as $day => $net) {
+            $cum = round($cum + $net, 2);
+            $label = (new \DateTimeImmutable($day))->format('M j');
+            $equityLabels[] = $label;
+            $equityValues[] = $cum;
+
+            if ($cum > $peak) {
+                $peak = $cum;
+            }
+            $dd = round($cum - $peak, 2);
+            if ($dd < $maxDrawdown) {
+                $maxDrawdown = $dd;
+            }
+            $currentDrawdown = $dd;
+            $ddLabels[] = $label;
+            $ddValues[] = $dd;
+        }
+
+        // Streaks over closed trades in exit order.
+        $longestWin = 0;
+        $longestLoss = 0;
+        $curWin = 0;
+        $curLoss = 0;
+        $lastSign = 0; // 1 win, -1 loss, 0 flat
+        foreach ($closed as $t) {
+            $net = (float)$t['net_pnl'];
+            if ($net > 0) {
+                $curWin++;
+                $curLoss = 0;
+                $longestWin = max($longestWin, $curWin);
+                $lastSign = 1;
+            } elseif ($net < 0) {
+                $curLoss++;
+                $curWin = 0;
+                $longestLoss = max($longestLoss, $curLoss);
+                $lastSign = -1;
+            }
+        }
+        $currentStreak = $lastSign === 1 ? $curWin : ($lastSign === -1 ? -$curLoss : 0);
+
+        $hourLabels = [];
+        for ($h = 0; $h < 24; $h++) {
+            $hourLabels[] = $h === 0 ? '12 AM' : ($h < 12 ? $h . ' AM' : ($h === 12 ? '12 PM' : ($h - 12) . ' PM'));
+        }
+
+        $chart = [
+            'equity' => ['labels' => $equityLabels, 'values' => $equityValues],
+            'drawdown' => ['labels' => $ddLabels, 'values' => $ddValues],
+            'daily' => ['labels' => array_map(static fn (string $d): string => (new \DateTimeImmutable($d))->format('M j'), array_keys($byDay)), 'values' => array_values($byDay)],
+            'weekday' => ['labels' => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], 'values' => $byWeekday],
+            'hours' => ['labels' => $hourLabels, 'values' => $byHour],
+        ];
+
+        // Today and month-to-date windows in ET (reused by the prop limits).
+        $utc = new \DateTimeZone('UTC');
+        $etNow = new \DateTimeImmutable('now', $et);
+        $todayStartUtc = (new \DateTimeImmutable($etNow->format('Y-m-d') . ' 00:00:00', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
+        $todayEndUtc = (new \DateTimeImmutable($etNow->format('Y-m-d') . ' 23:59:59', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
+        $monthStartUtc = (new \DateTimeImmutable($etNow->format('Y-m-01') . ' 00:00:00', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
+        $monthEndUtc = (new \DateTimeImmutable($etNow->format('Y-m-') . $etNow->format('t') . ' 23:59:59', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
+
+        $today = Trade::closedSummaryBetweenUTC($userId, $accountId, $todayStartUtc, $todayEndUtc, $activeOnly);
+        $monthToDate = Trade::closedSummaryBetweenUTC($userId, $accountId, $monthStartUtc, $monthEndUtc, $activeOnly);
+
+        // Prop daily loss limits: realized net per account for today (ET).
+        $limitRows = [];
+        $limitAccounts = Account::withDailyLimits($userId);
+        if ($limitAccounts) {
+            $todayNet = Trade::netByAccountBetweenUTC($userId, $todayStartUtc, $todayEndUtc);
+            foreach ($limitAccounts as $la) {
+                $limit = (float)$la['daily_loss_limit'];
+                $net = $todayNet[(int)$la['id']] ?? 0.0;
+                $usedPct = ($net < 0 && $limit > 0) ? min(round(abs($net) / $limit * 100, 1), 100) : 0.0;
+                $limitRows[] = [
+                    'name' => $la['name'],
+                    'limit' => $limit,
+                    'today_net' => $net,
+                    'used_pct' => $usedPct,
+                    'breached' => $limit > 0 && $net <= -$limit,
+                ];
+            }
+        }
+
+        // Long vs short net, average hold time, derived tile values.
+        $bySide = Trade::netBySide($userId, $accountId, $activeOnly);
+
+        $holdSum = 0;
+        $holdCount = 0;
+        foreach ($closed as $t) {
+            $entryTs = strtotime((string)$t['entry_at']);
+            $exitTs = strtotime((string)$t['exit_at']);
+            if ($entryTs !== false && $exitTs !== false && $exitTs >= $entryTs) {
+                $holdSum += $exitTs - $entryTs;
+                $holdCount++;
+            }
+        }
+        $avgHoldSeconds = $holdCount > 0 ? (int)round($holdSum / $holdCount) : null;
+
+        $recoveryFactor = $maxDrawdown < 0
+            ? round((float)$stats['net_pnl'] / abs($maxDrawdown), 2)
+            : null;
+        $commissionDrag = ((float)$stats['gross_profit'] > 0)
+            ? round((float)$stats['commission'] / (float)$stats['gross_profit'] * 100, 1)
+            : null;
+
+        // Account value & trading return (needs configured starting balances).
+        $startingSum = Account::startingBalanceSum($userId, $accountId);
+        $transferNet = \App\Models\AccountTransfer::netSum($userId, $accountId);
+        $accountValue = $startingSum + (float)$stats['net_pnl'] + $transferNet;
+        $pnlPct = $startingSum > 0
+            ? round((float)$stats['net_pnl'] / $startingSum * 100, 1)
+            : null;
+
+        // Time-weighted return: daily realized P&L by ET date, flow-linked chain.
+        $dailyPnl = [];
+        foreach ($closed as $t) {
+            $day = (new \DateTimeImmutable($t['exit_at'], new \DateTimeZone('UTC')))->setTimezone($et)->format('Y-m-d');
+            $dailyPnl[$day] = round(($dailyPnl[$day] ?? 0.0) + (float)$t['net_pnl'], 2);
+        }
+        $twrResult = \App\Services\Twr::compute(
+            $startingSum,
+            Account::earliestFundedAt($userId, $accountId),
+            $dailyPnl,
+            \App\Models\AccountTransfer::rowsFor($userId, $accountId)
+        );
+
+        view('dashboard/index', [
+            'stats' => $stats,
+            'openCount' => $openCount,
+            'recent' => $recent,
+            'accounts' => Account::forUser($userId, !$activeOnly),
+            'accountId' => $accountId,
+            'activeOnly' => $activeOnly,
+            'hasTrades' => count($closed) > 0,
+            'chart' => $chart,
+            'currentStreak' => $currentStreak,
+            'longestWin' => $longestWin,
+            'longestLoss' => $longestLoss,
+            'maxDrawdown' => $maxDrawdown,
+            'currentDrawdown' => $currentDrawdown,
+            'limitRows' => $limitRows,
+            'tradingDays' => $tradingDays,
+            'greenDays' => $greenDays,
+            'today' => $today,
+            'monthToDate' => $monthToDate,
+            'bySide' => $bySide,
+            'avgHoldSeconds' => $avgHoldSeconds,
+            'recoveryFactor' => $recoveryFactor,
+            'commissionDrag' => $commissionDrag,
+            'startingSum' => $startingSum,
+            'transferNet' => $transferNet,
+            'accountValue' => $accountValue,
+            'pnlPct' => $pnlPct,
+            'twr' => $twrResult,
+            'from' => $from,
+            'to' => $to,
+        ]);
+    }
+}

@@ -1,0 +1,191 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Models;
+
+class Account
+{
+    /** @return array<int, array<string, mixed>> */
+    public static function forUser(int $userId, bool $includeInactive = false): array
+    {
+        $sql = 'SELECT id, name, provider, broker_account_number, commission_mode, currency, is_active
+                FROM accounts WHERE user_id = ?';
+        if (!$includeInactive) {
+            $sql .= ' AND is_active = 1';
+        }
+        $sql .= ' ORDER BY name';
+        $stmt = db()->prepare($sql);
+        $stmt->execute([$userId]);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Accounts (optionally of one provider) with per-account closed-trade stats.
+     * With $includeInactive, archived accounts are returned too (is_active = 0).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function withStats(int $userId, ?string $provider = null, bool $includeInactive = false): array
+    {
+        $sql = 'SELECT a.id, a.name, a.provider, a.broker_account_number, a.commission_mode,
+                    a.is_active,
+                    a.extra_fee_per_side,
+                    a.daily_loss_limit, a.max_drawdown_limit,
+                    a.starting_balance, a.funded_at,
+                    a.currency, a.created_at,
+                    COUNT(t.id) AS trades,
+                    COALESCE(SUM(t.net_pnl), 0) AS net_pnl,
+                    (SELECT COALESCE(SUM(CASE WHEN atr.direction = \'deposit\' THEN atr.amount ELSE -atr.amount END), 0)
+                     FROM account_transfers atr
+                     WHERE atr.account_id = a.id
+                       AND (atr.kind = \'transfer\' OR (atr.kind = \'payout\' AND atr.payout_status = \'paid\'))) AS transfers_net,
+                    (SELECT COALESCE(SUM(tp.net_pnl), 0) FROM trade_packages tp WHERE tp.account_id = a.id) AS packages_net,
+                    (SELECT COUNT(*) FROM trade_packages tp WHERE tp.account_id = a.id) AS packages_n
+             FROM accounts a
+             LEFT JOIN trades t ON t.account_id = a.id AND t.is_open = 0
+             WHERE a.user_id = ?';
+        if (!$includeInactive) {
+            $sql .= ' AND a.is_active = 1';
+        }
+        $params = [$userId];
+        if ($provider !== null) {
+            $sql .= ' AND a.provider = ?';
+            $params[] = $provider;
+        }
+        $sql .= ' GROUP BY a.id ORDER BY a.name';
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Accounts with a daily loss limit configured (prop gauges on the dashboard).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function withDailyLimits(int $userId): array
+    {
+        $stmt = db()->prepare(
+            'SELECT id, name, daily_loss_limit FROM accounts
+             WHERE user_id = ? AND is_active = 1 AND daily_loss_limit IS NOT NULL
+             ORDER BY name'
+        );
+        $stmt->execute([$userId]);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Broker providers with aggregated stats for the accounts overview.
+     * Providers whose accounts are all archived still appear (with a count),
+     * so they stay reachable for restoring.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function providersWithStats(int $userId): array
+    {
+        $stmt = db()->prepare(
+            'SELECT a.provider,
+                    COUNT(DISTINCT CASE WHEN a.is_active = 1 THEN a.id END) AS accounts,
+                    COUNT(DISTINCT CASE WHEN a.is_active = 0 THEN a.id END) AS archived,
+                    COALESCE(SUM(CASE WHEN a.is_active = 1 THEN 1 ELSE 0 END), 0) AS trades,
+                    COALESCE(SUM(CASE WHEN a.is_active = 1 THEN t.net_pnl END), 0) AS net_pnl
+             FROM accounts a
+             LEFT JOIN trades t ON t.account_id = a.id AND t.is_open = 0
+             WHERE a.user_id = ?
+             GROUP BY a.provider
+             ORDER BY a.provider'
+        );
+        $stmt->execute([$userId]);
+        return $stmt->fetchAll();
+    }
+
+    /** Archive (active=false) or restore (active=true) an account. */
+    public static function setActive(int $userId, int $id, bool $active): void
+    {
+        db()->prepare('UPDATE accounts SET is_active = ? WHERE id = ? AND user_id = ?')
+            ->execute([$active ? 1 : 0, $id, $userId]);
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function findForUser(int $userId, int $id): ?array
+    {
+        $stmt = db()->prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?');
+        $stmt->execute([$id, $userId]);
+        return $stmt->fetch() ?: null;
+    }
+
+    public static function update(
+        int $userId,
+        int $id,
+        string $name,
+        string $commissionMode,
+        ?float $dailyLossLimit = null,
+        ?float $maxDrawdownLimit = null,
+        ?float $startingBalance = null,
+        ?string $fundedAt = null,
+        ?float $extraFeePerSide = null
+    ): void {
+        db()->prepare(
+            'UPDATE accounts
+             SET name = ?, commission_mode = ?, daily_loss_limit = ?, max_drawdown_limit = ?,
+                 starting_balance = ?, funded_at = ?, extra_fee_per_side = ?
+             WHERE id = ? AND user_id = ?'
+        )->execute([
+            $name, $commissionMode, $dailyLossLimit, $maxDrawdownLimit,
+            $startingBalance, $fundedAt, $extraFeePerSide, $id, $userId,
+        ]);
+    }
+
+    /**
+     * Sum of configured starting balances (optionally one account).
+     */
+    public static function startingBalanceSum(int $userId, int $accountId = 0): float
+    {
+        $sql = 'SELECT COALESCE(SUM(starting_balance), 0) FROM accounts
+                WHERE user_id = ? AND is_active = 1 AND starting_balance IS NOT NULL';
+        $params = [$userId];
+        if ($accountId > 0) {
+            $sql .= ' AND id = ?';
+            $params[] = $accountId;
+        }
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        return (float)$stmt->fetchColumn();
+    }
+
+    /**
+     * Earliest funding date among accounts in scope (starting balance set), or null.
+     */
+    public static function earliestFundedAt(int $userId, int $accountId = 0): ?string
+    {
+        $sql = 'SELECT MIN(funded_at) FROM accounts
+                WHERE user_id = ? AND is_active = 1 AND starting_balance IS NOT NULL AND funded_at IS NOT NULL';
+        $params = [$userId];
+        if ($accountId > 0) {
+            $sql .= ' AND id = ?';
+            $params[] = $accountId;
+        }
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        $value = $stmt->fetchColumn();
+        return $value !== null ? (string)$value : null;
+    }
+
+    public static function create(int $userId, string $name, string $provider, string $brokerNumber, string $commissionMode): int
+    {
+        $stmt = db()->prepare(
+            'INSERT INTO accounts (user_id, name, provider, broker_account_number, commission_mode, currency)
+             VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([$userId, $name, $provider, $brokerNumber, $commissionMode, 'USD']);
+        return (int)db()->lastInsertId();
+    }
+
+    /** Is the broker account number already used by this user? */
+    public static function numberExists(int $userId, string $brokerNumber): bool
+    {
+        $stmt = db()->prepare('SELECT id FROM accounts WHERE user_id = ? AND broker_account_number = ?');
+        $stmt->execute([$userId, $brokerNumber]);
+        return (bool)$stmt->fetch();
+    }
+}

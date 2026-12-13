@@ -1,0 +1,2 @@
+# Tests are CLI-only; never served over HTTP.
+Require all denied

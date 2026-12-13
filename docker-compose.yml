@@ -1,0 +1,58 @@
+name: tz-journal
+
+services:
+  web:
+    build: .
+    container_name: tz-web
+    ports:
+      - "8080:80"
+    volumes:
+      - ./src:/var/www/html
+      - ./storage:/var/www/storage
+    environment:
+      APP_ENV: dev
+      DB_HOST: db
+      DB_NAME: ${DB_NAME:-tzjournal}
+      DB_USER: ${DB_USER:-tz}
+      DB_PASS: ${DB_PASS:-tz_dev_password}
+      STORAGE_PATH: /var/www/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: mariadb:11
+    container_name: tz-db
+    ports:
+      - "33306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_dev_password}
+      MYSQL_DATABASE: ${DB_NAME:-tzjournal}
+      MYSQL_USER: ${DB_USER:-tz}
+      MYSQL_PASSWORD: ${DB_PASS:-tz_dev_password}
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  pma:
+    image: phpmyadmin:latest
+    container_name: tz-pma
+    ports:
+      - "8081:80"
+    environment:
+      PMA_HOST: db
+      PMA_USER: root
+      PMA_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_dev_password}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  dbdata:

@@ -1,0 +1,567 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Models\Account;
+use App\Models\AccountTransfer;
+use App\Models\Journal;
+use App\Models\ProviderOrder;
+use App\Services\Twr;
+
+class AccountController
+{
+    /** Overview: one card per broker provider. */
+    public function index(): void
+    {
+        $user = require_login();
+        view('accounts/index', [
+            'providers' => Account::providersWithStats((int)$user['id']),
+        ]);
+    }
+
+    /** Drill-down: all accounts of one provider (archived ones behind a toggle). */
+    public function provider(string $name): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        $provider = trim((string)rawurldecode($name));
+        $accounts = Account::withStats($userId, $provider, true);
+
+        if (!$accounts) {
+            view('errors/404', [], 404);
+        }
+
+        $active = array_values(array_filter($accounts, static fn ($a) => (int)$a['is_active'] === 1));
+        $archived = array_values(array_filter($accounts, static fn ($a) => (int)$a['is_active'] === 0));
+        $showArchived = isset($_GET['archived']);
+
+        $accountIds = array_map(static fn ($a) => (int)$a['id'], $accounts);
+
+        // Per-account time-weighted return (only for accounts with a starting balance).
+        $twrByAccount = [];
+        $fundedAccounts = array_values(array_filter($accounts, static fn ($a) => $a['starting_balance'] !== null));
+        if ($fundedAccounts) {
+            $ids = array_map(static fn ($a) => (int)$a['id'], $fundedAccounts);
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $stmt = db()->prepare(
+                "SELECT account_id, exit_at, net_pnl FROM trades
+                 WHERE user_id = ? AND is_open = 0 AND account_id IN ($placeholders)"
+            );
+            $stmt->execute(array_merge([$userId], $ids));
+
+            $et = new \DateTimeZone('America/New_York');
+            $utc = new \DateTimeZone('UTC');
+            $dailyByAccount = [];
+            foreach ($stmt->fetchAll() as $row) {
+                $day = (new \DateTimeImmutable((string)$row['exit_at'], $utc))->setTimezone($et)->format('Y-m-d');
+                $aid = (int)$row['account_id'];
+                $dailyByAccount[$aid][$day] = round(($dailyByAccount[$aid][$day] ?? 0.0) + (float)$row['net_pnl'], 2);
+            }
+
+            $transfersByAccount = AccountTransfer::forAccounts($userId, $ids);
+            foreach ($fundedAccounts as $a) {
+                // Only money-effective flows chain into TWR: regular transfers
+                // always, payouts only once paid.
+                $moneyFlows = array_values(array_filter(
+                    $transfersByAccount[(int)$a['id']] ?? [],
+                    static fn ($t): bool => ($t['kind'] ?? 'transfer') === 'transfer'
+                        || ($t['payout_status'] ?? '') === 'paid'
+                ));
+                $twrByAccount[(int)$a['id']] = Twr::compute(
+                    (float)$a['starting_balance'],
+                    $a['funded_at'] !== null ? (string)$a['funded_at'] : null,
+                    $dailyByAccount[(int)$a['id']] ?? [],
+                    $moneyFlows
+                );
+            }
+        }
+
+        view('accounts/provider', [
+            'provider' => $provider,
+            'accounts' => $active,
+            'archived' => $archived,
+            'showArchived' => $showArchived,
+            'transfers' => \App\Models\AccountTransfer::forAccounts((int)$user['id'], $accountIds),
+            'twrByAccount' => $twrByAccount,
+            'totalTrades' => array_sum(array_map(static fn ($n) => (int)$n, array_column($active, 'trades'))),
+            'totalNet' => array_sum(array_map('floatval', array_column($active, 'net_pnl'))),
+            'orders' => ProviderOrder::forProvider($userId, $provider),
+            'ordersCost' => ProviderOrder::costSum($userId, $provider),
+            'payoutsPaid' => AccountTransfer::payoutsPaidForProvider($userId, $provider),
+        ]);
+    }
+
+    public function store(): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $name = trim((string)($_POST['name'] ?? ''));
+        $provider = trim((string)($_POST['provider'] ?? ''));
+        $number = trim((string)($_POST['broker_account_number'] ?? ''));
+        $mode = ($_POST['commission_mode'] ?? '') === 'round_turn_once' ? 'round_turn_once' : 'per_execution';
+
+        if ($name === '' || mb_strlen($name) > 100) {
+            flash('error', 'A display name (up to 100 characters) is required.');
+            redirect('/accounts');
+        }
+        if ($provider === '') {
+            $provider = 'Other';
+        }
+        if ($number === '') {
+            // Manual account without a broker number gets a generated placeholder —
+            // imports never match it, so it is purely for manual trades.
+            $number = 'MANUAL-' . strtoupper(bin2hex(random_bytes(4)));
+        }
+        if (mb_strlen($number) > 64) {
+            flash('error', 'The broker account number is too long.');
+            redirect('/accounts');
+        }
+        if (Account::numberExists($userId, $number)) {
+            flash('error', 'An account with that broker account number already exists.');
+            redirect('/accounts/' . rawurlencode($provider));
+        }
+
+        Account::create($userId, $name, $provider, $number, $mode);
+        flash('success', 'Account "' . $name . '" created — you can log manual trades on it now.');
+        redirect('/accounts/' . rawurlencode($provider));
+    }
+
+    public function update(string $id): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $account = Account::findForUser($userId, (int)$id);
+        if (!$account) {
+            view('errors/404', [], 404);
+        }
+
+        $name = trim((string)($_POST['name'] ?? ''));
+        $mode = ($_POST['commission_mode'] ?? '') === 'round_turn_once' ? 'round_turn_once' : 'per_execution';
+
+        $dailyLimit = $this->optionalLimit((string)($_POST['daily_loss_limit'] ?? ''), $account);
+        $maxDdLimit = $this->optionalLimit((string)($_POST['max_drawdown_limit'] ?? ''), $account);
+        $startingBalance = $this->optionalLimit((string)($_POST['starting_balance'] ?? ''), $account);
+        $extraFeePerSide = $this->optionalLimit((string)($_POST['extra_fee_per_side'] ?? ''), $account);
+        if ($dailyLimit === 'error' || $maxDdLimit === 'error' || $startingBalance === 'error' || $extraFeePerSide === 'error') {
+            flash('error', 'Limits, starting balance and additional fee must be non-negative numbers (or empty).');
+            $this->backTo($account);
+        }
+
+        $fundedRaw = trim((string)($_POST['funded_at'] ?? ''));
+        $fundedAt = null;
+        if ($fundedRaw !== '') {
+            if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $fundedRaw, $fm) || !checkdate((int)$fm[2], (int)$fm[3], (int)$fm[1])) {
+                flash('error', 'The funded-on date is invalid (leave it empty if unknown).');
+                $this->backTo($account);
+            }
+            $fundedAt = $fundedRaw;
+        }
+
+        if ($name === '' || mb_strlen($name) > 100) {
+            flash('error', 'A display name (up to 100 characters) is required.');
+            $this->backTo($account);
+        }
+
+        Account::update(
+            $userId,
+            (int)$account['id'],
+            $name,
+            $mode,
+            $dailyLimit,
+            $maxDdLimit,
+            $startingBalance,
+            $fundedAt,
+            $extraFeePerSide
+        );
+        flash('success', 'Account updated.');
+        $this->backTo($account);
+    }
+
+    public function storeTransfer(string $id): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $account = Account::findForUser($userId, (int)$id);
+        if (!$account) {
+            view('errors/404', [], 404);
+        }
+
+        $direction = ($_POST['direction'] ?? '') === 'withdrawal' ? 'withdrawal' : 'deposit';
+        $date = trim((string)($_POST['transfer_date'] ?? ''));
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+            flash('error', 'A valid transfer date is required.');
+            $this->backTo($account);
+        }
+
+        $amount = $this->optionalLimit((string)($_POST['amount'] ?? ''), $account);
+        if ($amount === null || $amount === 'error' || $amount <= 0) {
+            flash('error', 'A positive transfer amount is required.');
+            $this->backTo($account);
+        }
+
+        $note = trim((string)($_POST['note'] ?? ''));
+        AccountTransfer::add(
+            $userId,
+            (int)$account['id'],
+            $date,
+            $direction,
+            (float)$amount,
+            $note !== '' ? mb_substr($note, 0, 255) : null
+        );
+
+        flash('success', ucfirst($direction) . ' of ' . fmt_money((float)$amount) . ' recorded.');
+        $this->backTo($account);
+    }
+
+    /** Record a prop firm payout. Paid ones affect account value / TWR on the approval date. */
+    public function storePayout(string $id): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $account = Account::findForUser($userId, (int)$id);
+        if (!$account) {
+            view('errors/404', [], 404);
+        }
+
+        $status = (string)($_POST['status'] ?? '');
+        if (!in_array($status, ['paid', 'pending', 'denied'], true)) {
+            flash('error', 'The payout status is invalid.');
+            $this->backTo($account);
+        }
+
+        $requestDate = trim((string)($_POST['request_date'] ?? ''));
+        $approvalDate = trim((string)($_POST['approval_date'] ?? ''));
+        if (!$this->validDate($requestDate)) {
+            flash('error', 'A valid payout request date is required.');
+            $this->backTo($account);
+        }
+        if ($approvalDate !== '' && !$this->validDate($approvalDate)) {
+            flash('error', 'The approval date is invalid (leave it empty until approved).');
+            $this->backTo($account);
+        }
+        if ($status === 'paid' && $approvalDate === '') {
+            flash('error', 'A paid payout needs its approval date — that is the day the money moves.');
+            $this->backTo($account);
+        }
+
+        $amount = $this->optionalLimit((string)($_POST['amount'] ?? ''), $account);
+        if ($amount === null || $amount === 'error' || $amount <= 0) {
+            flash('error', 'A positive payout amount is required.');
+            $this->backTo($account);
+        }
+
+        // Pending/denied payouts keep the request date as a placeholder; they
+        // never count toward account value or TWR until paid.
+        AccountTransfer::addPayout(
+            $userId,
+            (int)$account['id'],
+            $requestDate,
+            $approvalDate !== '' ? $approvalDate : $requestDate,
+            (float)$amount,
+            $status
+        );
+
+        flash('success', 'Payout of ' . fmt_money((float)$amount) . ' recorded (' . $status . ').');
+        $this->backTo($account);
+    }
+
+    /** Valid Y-m-d calendar date? */
+    private function validDate(string $raw): bool
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m)) {
+            return false;
+        }
+        return checkdate((int)$m[2], (int)$m[3], (int)$m[1]);
+    }
+
+    /** Record a provider-level order (eval purchase, reset, add-on). */
+    public function storeOrder(string $provider): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $provider = trim((string)rawurldecode($provider));
+        if ($provider === '' || mb_strlen($provider) > 50) {
+            flash('error', 'Unknown provider.');
+            redirect('/accounts');
+        }
+
+        $date = trim((string)($_POST['order_date'] ?? ''));
+        if (!$this->validDate($date)) {
+            flash('error', 'A valid order date is required.');
+            $this->backToProvider($provider);
+        }
+
+        $product = trim((string)($_POST['product'] ?? ''));
+        if ($product === '' || mb_strlen($product) > 255) {
+            flash('error', 'A product description (up to 255 characters) is required.');
+            $this->backToProvider($provider);
+        }
+
+        $amount = $this->optionalLimit((string)($_POST['amount'] ?? ''), []);
+        if ($amount === null || $amount === 'error' || $amount <= 0) {
+            flash('error', 'A positive order amount is required.');
+            $this->backToProvider($provider);
+        }
+
+        $ref = trim(str_replace('#', '', (string)($_POST['order_ref'] ?? '')));
+        if (mb_strlen($ref) > 64) {
+            flash('error', 'The order number is too long.');
+            $this->backToProvider($provider);
+        }
+
+        $status = trim((string)($_POST['status'] ?? '')) !== '' ? trim((string)$_POST['status']) : 'completed';
+        if (mb_strlen($status) > 32) {
+            flash('error', 'The order status is too long.');
+            $this->backToProvider($provider);
+        }
+
+        $payment = trim((string)($_POST['payment_method'] ?? ''));
+        $note = trim((string)($_POST['note'] ?? ''));
+
+        ProviderOrder::upsert(
+            $userId,
+            $provider,
+            $ref !== '' ? $ref : null,
+            $date,
+            $product,
+            (float)$amount,
+            $payment !== '' ? mb_substr($payment, 0, 50) : null,
+            $status,
+            $note !== '' ? mb_substr($note, 0, 255) : null
+        );
+
+        flash('success', 'Order of ' . fmt_money((float)$amount) . ' recorded.');
+        $this->backToProvider($provider);
+    }
+
+    public function deleteOrder(string $id): void
+    {
+        $user = require_login();
+        verify_csrf();
+
+        $order = ProviderOrder::findForUser((int)$user['id'], (int)$id);
+        if (!$order) {
+            view('errors/404', [], 404);
+        }
+
+        ProviderOrder::remove((int)$user['id'], (int)$order['id']);
+        flash('success', 'Order removed.');
+        $this->backToProvider((string)$order['provider']);
+    }
+
+    /** After provider-level actions, land back on the provider's page. */
+    private function backToProvider(string $provider): never
+    {
+        redirect('/accounts/' . rawurlencode($provider));
+    }
+
+    /**
+     * CSV download of one provider's payouts and expenses for a period —
+     * the tax export. One uniform table with a signed Net effect column:
+     * one SUM() in Excel yields the net position.
+     */
+    public function exportProvider(string $provider): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        $provider = trim((string)rawurldecode($provider));
+        if ($provider === '' || mb_strlen($provider) > 50) {
+            redirect('/accounts');
+        }
+
+        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['from'] ?? '')) ? (string)$_GET['from'] : null;
+        $to = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['to'] ?? '')) ? (string)$_GET['to'] : null;
+
+        $payouts = AccountTransfer::payoutsForProvider($userId, $provider, $from, $to);
+        $orders = ProviderOrder::forProviderBetween($userId, $provider, $from, $to);
+
+        $paidPayouts = 0.0;
+        $expensesNet = 0.0;
+        $rows = [];
+
+        // German amounts for the tax report: comma decimals, no thousands
+        // separator ("1225,38"), always two places. All fields are
+        // force-quoted on write so no spreadsheet auto-detection can mistake
+        // the commas inside numbers for delimiters.
+        $fmt = static fn (float $v): string => ($v >= 0 ? '+' : '') . number_format($v, 2, ',', '');
+
+        foreach ($payouts as $p) {
+            $amount = (float)$p['amount'];
+            $effect = (string)$p['payout_status'] === 'paid' ? $amount : 0.0;
+            $paidPayouts += $effect;
+            $rows[] = [
+                (string)$p['transfer_date'],
+                'Payout',
+                (string)$p['broker_account_number'],
+                'Payout to ' . (string)$p['account_name'] . ' (requested ' . (string)$p['request_date'] . ')',
+                (string)$p['payout_status'],
+                number_format($amount, 2, ',', ''),
+                $fmt($effect),
+            ];
+        }
+
+        foreach ($orders as $o) {
+            $amount = (float)$o['amount'];
+            $status = (string)$o['status'];
+            if ($status === 'completed') {
+                $effect = -$amount;
+                $expensesNet += $amount;
+            } elseif ($status === 'refunded') {
+                $effect = $amount;
+                $expensesNet -= $amount;
+            } else { // cancelled / pending: listed for completeness, no effect yet
+                $effect = 0.0;
+            }
+            $rows[] = [
+                (string)$o['order_date'],
+                'Expense',
+                $o['order_ref'] !== null ? '#' . (string)$o['order_ref'] : '',
+                (string)$o['product'],
+                $status,
+                number_format($amount, 2, ',', ''),
+                $fmt($effect),
+            ];
+        }
+
+        usort($rows, static fn ($a, $b) => strcmp($a[0], $b[0]) ?: strcmp($a[1], $b[1]));
+
+        $netPosition = round($paidPayouts - $expensesNet, 2);
+
+        $fname = 'payouts-expenses-' . preg_replace('/[^A-Za-z0-9_-]+/', '-', $provider);
+        if ($from !== null || $to !== null) {
+            $fname .= '-' . ($from ?? 'start') . '_' . ($to ?? 'today');
+        }
+        $fname .= '.csv';
+
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $fname . '"');
+
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel detects the encoding
+
+        // Force-quote every field: commas inside German amounts can never be
+        // mistaken for delimiters by an auto-detecting spreadsheet import.
+        $w = static function (array $r) use ($out): void {
+            $line = implode(';', array_map(
+                static fn ($v) => '"' . str_replace('"', '""', (string)$v) . '"',
+                $r
+            ));
+            fwrite($out, $line . "\r\n");
+        };
+
+        $w(['Prop firm', $provider]);
+        $w(['Period', ($from ?? 'beginning') . ' to ' . ($to ?? 'today') . ' (payout approval dates / order dates)']);
+        $w(['Generated', gmdate('Y-m-d H:i:s') . ' UTC']);
+        $w(['Format', 'semicolon-separated; comma decimals with two places (1225,38); all fields quoted']);
+        $w(['Payouts received (paid)', number_format($paidPayouts, 2, ',', '')]);
+        $w(['Expenses (net of refunds)', number_format($expensesNet, 2, ',', '')]);
+        $w(['Net position', $fmt($netPosition)]);
+        $w([]);
+        $w(['Date', 'Type', 'Reference', 'Detail', 'Status', 'Amount USD', 'Net effect USD']);
+        foreach ($rows as $r) {
+            $w($r);
+        }
+        $w([]);
+        $w(['TOTAL', '', '', 'Payouts received minus expenses', '', '', $fmt($netPosition)]);
+        fclose($out);
+        exit;
+    }
+
+    public function deleteTransfer(string $id, string $tid): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $account = Account::findForUser($userId, (int)$id);
+        $transfer = $account ? AccountTransfer::findForUser($userId, (int)$tid) : null;
+        if (!$account || !$transfer || (int)$transfer['account_id'] !== (int)$account['id']) {
+            view('errors/404', [], 404);
+        }
+
+        AccountTransfer::remove($userId, (int)$transfer['id']);
+        flash('success', (($transfer['kind'] ?? 'transfer') === 'payout' ? 'Payout' : 'Transfer') . ' removed.');
+        $this->backTo($account);
+    }
+
+    /** One-click archive/restore. Reversible and non-destructive: no typed confirmation. */
+    public function toggleActive(string $id): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $account = Account::findForUser($userId, (int)$id);
+        if (!$account) {
+            view('errors/404', [], 404);
+        }
+
+        $isActive = (int)$account['is_active'] === 1;
+        Account::setActive($userId, (int)$account['id'], !$isActive);
+        flash('success', $isActive
+            ? 'Account "' . $account['name'] . '" archived — hidden from lists and the dashboard until restored.'
+            : 'Account "' . $account['name'] . '" restored.');
+        $this->backTo($account);
+    }
+
+    /**
+     * Parse an optional limit input: '' => null, numeric => float, invalid => 'error'.
+     */
+    private function optionalLimit(string $raw, array $account): null|float|string
+    {
+        $raw = trim($raw);
+        if ($raw === '') {
+            return null;
+        }
+        $raw = str_replace(',', '.', $raw);
+        if (!is_numeric($raw) || (float)$raw < 0) {
+            return 'error';
+        }
+        return round((float)$raw, 2);
+    }
+
+    public function clear(string $id): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $account = Account::findForUser($userId, (int)$id);
+        if (!$account) {
+            view('errors/404', [], 404);
+        }
+
+        // Typed confirmation: the broker account number (or the display name).
+        $confirm = trim((string)($_POST['confirm'] ?? ''));
+        if ($confirm !== (string)$account['broker_account_number'] && $confirm !== (string)$account['name']) {
+            flash('error', 'Confirmation failed — type the account\'s broker account number to clear its trades.');
+            $this->backTo($account);
+        }
+
+        $stats = Journal::wipeForAccount($userId, (int)$account['id']);
+
+        flash('success',
+            'Cleared "' . $account['name'] . '": ' . $stats['trades'] . ' trades and '
+            . $stats['executions'] . ' fills removed'
+            . ($stats['files_removed'] > 0 ? ', ' . $stats['files_removed'] . ' screenshot files deleted' : '')
+            . '. The account itself stays — re-importing its exports will refill it.');
+        $this->backTo($account);
+    }
+
+    /** After account actions, land back on the provider's page. */
+    private function backTo(array $account): never
+    {
+        redirect('/accounts/' . rawurlencode((string)$account['provider']));
+    }
+}

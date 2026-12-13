@@ -1,0 +1,12 @@
+# Local deployment artifacts (contain personal data / dumps)
+deploy-src.zip
+tzjournal-*.sql
+tzjournal-*.sql.gz
+
+# Runtime data
+storage/uploads/*
+!storage/uploads/.gitkeep
+
+# OS cruft
+.DS_Store
+Thumbs.db
