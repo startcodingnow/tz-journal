@@ -6,7 +6,10 @@ require __DIR__ . '/../layout/header.php';
 $monthNames = ['January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December'];
 
-$extra = $accountId > 0 ? '&account_id=' . $accountId : '';
+$extra = '';
+foreach ($accountSel as $selId) {
+    $extra .= '&accounts[]=' . (int)$selId;
+}
 ?>
 <div class="page-head">
     <div class="month-head">
@@ -38,15 +41,17 @@ $extra = $accountId > 0 ? '&account_id=' . $accountId : '';
             </select>
         </label>
         <label class="field">
-            <span>Account</span>
-            <select name="account_id">
-                <option value="0">All accounts</option>
+            <span>Accounts <?= info_tip('Check the accounts to include — none checked = all accounts.', 'below') ?></span>
+            <div class="acct-checks">
+                <label class="acct-check"><input type="checkbox" id="calAcctAll" autocomplete="off"><span class="muted">All accounts</span></label>
                 <?php foreach ($accounts as $a): ?>
-                    <option value="<?= (int)$a['id'] ?>" <?= $accountId === (int)$a['id'] ? 'selected' : '' ?>>
-                        <?= e($a['name']) ?>
-                    </option>
+                    <label class="acct-check">
+                        <input type="checkbox" name="accounts[]" value="<?= (int)$a['id'] ?>" class="acct-one" autocomplete="off"
+                               <?= in_array((int)$a['id'], $accountSel, true) ? 'checked' : '' ?>>
+                        <span><?= e($a['name']) ?></span>
+                    </label>
                 <?php endforeach; ?>
-            </select>
+            </div>
         </label>
         <button type="submit" class="btn btn-primary">Show</button>
     </form>
@@ -123,4 +128,19 @@ $extra = $accountId > 0 ? '&account_id=' . $accountId : '';
         <?php endforeach; ?>
     </div>
 </div>
+<script>
+(function () {
+    var all = document.getElementById('calAcctAll');
+    var ones = Array.prototype.slice.call(document.querySelectorAll('.acct-one'));
+    if (!all) { return; }
+    all.addEventListener('change', function () {
+        ones.forEach(function (c) { c.checked = all.checked; });
+    });
+    ones.forEach(function (c) {
+        c.addEventListener('change', function () {
+            if (ones.some(function (x) { return x.checked; })) { all.checked = false; }
+        });
+    });
+})();
+</script>
 <?php require __DIR__ . '/../layout/footer.php'; ?>

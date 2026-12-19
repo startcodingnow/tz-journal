@@ -6,16 +6,18 @@ require __DIR__ . '/../layout/header.php';
 <div class="page-head">
     <h1>Dashboard</h1>
     <form method="get" action="<?= url('/') ?>" class="toolbar" style="margin: 0;">
-        <label class="field" style="margin-bottom: 0; min-width: 180px;">
-            <span>Account</span>
-            <select name="account_id">
-                <option value="0">All accounts</option>
+        <label class="field" style="margin-bottom: 0; min-width: 175px;">
+            <span>Accounts <?= info_tip('Check the accounts to include — none checked = all accounts.', 'below') ?></span>
+            <div class="acct-checks">
+                <label class="acct-check"><input type="checkbox" id="acctAll" autocomplete="off"><span class="muted">All accounts</span></label>
                 <?php foreach ($accounts as $a): ?>
-                    <option value="<?= (int)$a['id'] ?>" <?= $accountId === (int)$a['id'] ? 'selected' : '' ?>>
-                        <?= e($a['name']) ?><?= (int)$a['is_active'] === 0 ? ' (archived)' : '' ?>
-                    </option>
+                    <label class="acct-check">
+                        <input type="checkbox" name="accounts[]" value="<?= (int)$a['id'] ?>" class="acct-one" autocomplete="off"
+                               <?= in_array((int)$a['id'], $accountSel, true) ? 'checked' : '' ?>>
+                        <span><?= e($a['name']) ?><?= (int)$a['is_active'] === 0 ? ' (archived)' : '' ?></span>
+                    </label>
                 <?php endforeach; ?>
-            </select>
+            </div>
         </label>
         <label class="field" style="margin-bottom: 0; min-width: 130px;">
             <span>From (ET)</span>
@@ -34,11 +36,26 @@ require __DIR__ . '/../layout/header.php';
             </span>
         </label>
         <button type="submit" class="btn btn-primary" style="height: 37px;">Apply</button>
-        <?php if ($from !== '' || $to !== '' || !$activeOnly): ?>
+        <?php if ($from !== '' || $to !== '' || !$activeOnly || $accountSel): ?>
             <a class="btn" href="<?= url('/') ?>" style="height: 37px;">Clear</a>
         <?php endif; ?>
     </form>
 </div>
+<script>
+(function () {
+    var all = document.getElementById('acctAll');
+    var ones = Array.prototype.slice.call(document.querySelectorAll('.acct-one'));
+    if (!all) { return; }
+    all.addEventListener('change', function () {
+        ones.forEach(function (c) { c.checked = all.checked; });
+    });
+    ones.forEach(function (c) {
+        c.addEventListener('change', function () {
+            if (ones.some(function (x) { return x.checked; })) { all.checked = false; }
+        });
+    });
+})();
+</script>
 
 <?php if ($from !== '' || $to !== ''): ?>
 <div class="notice">
@@ -96,6 +113,21 @@ require __DIR__ . '/../layout/header.php';
         <span class="stat-label">Day win % <?= info_tip('Share of trading days (with at least one closed trade) that ended net positive.') ?></span>
         <span class="stat-value"><?= $stats['day_win_pct'] !== null ? e($stats['day_win_pct']) . '%' : '&mdash;' ?></span>
         <span class="stat-sub"><?= (int)$greenDays ?> of <?= (int)$tradingDays ?> days green</span>
+    </div>
+    <div class="stat-tile">
+        <span class="stat-label">Days traded</span>
+        <span class="stat-value"><?= (int)$tradingDays ?></span>
+        <span class="stat-sub">with at least one closed trade</span>
+    </div>
+    <div class="stat-tile">
+        <span class="stat-label">Green days</span>
+        <span class="stat-value pos"><?= (int)$greenDays ?></span>
+        <span class="stat-sub">daily net &gt; 0</span>
+    </div>
+    <div class="stat-tile">
+        <span class="stat-label">Red days</span>
+        <span class="stat-value neg"><?= (int)$redDays ?></span>
+        <span class="stat-sub">daily net &lt; 0</span>
     </div>
 </div>
 
