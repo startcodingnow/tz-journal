@@ -10,7 +10,7 @@ require __DIR__ . '/../layout/header.php';
 
 <div id="dropzone" class="dropzone" data-url="<?= url('/import') ?>" data-csrf="<?= e(csrf_token()) ?>"
      data-trades-url="<?= url('/trades') ?>" data-dash-url="<?= url('/') ?>">
-    <input type="file" id="file-input" accept=".csv,text/csv" multiple hidden>
+    <input type="file" id="file-input" accept=".csv,.txt,text/csv,text/plain" multiple hidden>
     <div class="dz-icon">
         <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
              stroke-linecap="round" stroke-linejoin="round">
@@ -20,7 +20,7 @@ require __DIR__ . '/../layout/header.php';
         </svg>
     </div>
     <strong>Drop one or more NinjaTrader exports here</strong>
-    <span class="muted dz-hint">or click to browse &mdash; every .csv in the selection is imported, one after the other</span>
+    <span class="muted dz-hint">or click to browse &mdash; every .csv / .txt in the selection is imported, one after the other</span>
 </div>
 
 <div id="dz-status" class="notice" hidden></div>
@@ -133,14 +133,15 @@ require __DIR__ . '/../layout/header.php';
         var csvs = [];
         var ignored = 0;
         for (var i = 0; i < fileList.length; i++) {
-            if (fileList[i].name.toLowerCase().slice(-4) === '.csv') {
+            var name = fileList[i].name.toLowerCase();
+            if (name.slice(-4) === '.csv' || name.slice(-4) === '.txt') {
                 csvs.push(fileList[i]);
             } else {
                 ignored++;
             }
         }
         if (!csvs.length) {
-            renderError('No .csv files in the selection.');
+            renderError('No .csv or .txt files in the selection.');
             return;
         }
         runQueue(csvs, ignored);
@@ -248,7 +249,7 @@ require __DIR__ . '/../layout/header.php';
         html += '</div>';
 
         if (ignoredCount > 0) {
-            html += '<p class="muted small">' + ignoredCount + ' non-CSV file' + (ignoredCount === 1 ? ' was' : 's were') + ' ignored.</p>';
+            html += '<p class="muted small">' + ignoredCount + ' non-CSV/TXT file' + (ignoredCount === 1 ? ' was' : 's were') + ' ignored.</p>';
         }
         if (t.accounts.length) {
             html += '<div class="chips">';

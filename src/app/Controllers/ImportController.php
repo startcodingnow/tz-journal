@@ -42,8 +42,8 @@ class ImportController
             $this->jsonFail('File too large (max 20 MB).');
         }
         $ext = strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION));
-        if ($ext !== 'csv') {
-            $this->jsonFail('Only .csv files are supported.');
+        if ($ext !== 'csv' && $ext !== 'txt') {
+            $this->jsonFail('Only .csv files and NinjaTrader .txt bar exports are supported.');
         }
 
         verify_csrf();
