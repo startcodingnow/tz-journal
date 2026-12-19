@@ -64,6 +64,11 @@ $extra = $accountId > 0 ? '&account_id=' . $accountId : '';
         <span class="t-sub">this month</span>
     </div>
     <div class="totals-item">
+        <span class="t-label">Days traded</span>
+        <span class="t-value"><?= (int)$daysTraded ?></span>
+        <span class="t-sub">with at least one closed trade</span>
+    </div>
+    <div class="totals-item">
         <span class="t-label">Green days</span>
         <span class="t-value pos"><?= (int)$greenDays ?></span>
         <span class="t-sub">daily net &gt; 0</span>

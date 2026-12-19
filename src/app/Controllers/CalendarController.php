@@ -140,6 +140,7 @@ class CalendarController
             'monthComm' => $monthComm,
             'monthTrades' => $monthTrades,
             'greenDays' => $greenDays,
+            'daysTraded' => count($days),
             'redDays' => $redDays,
             'monthTwrPct' => $monthTwrPct,
             'prevMonth' => $first->modify('-1 month')->format('Y-m'),
