@@ -91,14 +91,15 @@ class AccountTransfer
      *
      * @return array<int, array{transfer_date: string, direction: string, amount: float}>
      */
-    public static function rowsFor(int $userId, int $accountId = 0): array
+    public static function rowsFor(int $userId, int|array $accountId = 0): array
     {
         $sql = 'SELECT transfer_date, direction, amount FROM account_transfers
                 WHERE user_id = ? AND (kind = \'transfer\' OR (kind = \'payout\' AND payout_status = \'paid\'))';
         $params = [$userId];
-        if ($accountId > 0) {
-            $sql .= ' AND account_id = ?';
-            $params[] = $accountId;
+        $ids = is_array($accountId) ? array_values(array_filter(array_map('intval', $accountId))) : ((int)$accountId > 0 ? [(int)$accountId] : []);
+        if ($ids) {
+            $sql .= ' AND account_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            $params = array_merge($params, $ids);
         } else {
             $sql .= ' AND account_id IN (SELECT id FROM accounts WHERE starting_balance IS NOT NULL)';
         }
@@ -113,15 +114,16 @@ class AccountTransfer
      * Payouts count as withdrawals once paid; pending/denied never do.
      * In the ALL-accounts aggregate, flows are scoped to funded accounts.
      */
-    public static function netSum(int $userId, int $accountId = 0): float
+    public static function netSum(int $userId, int|array $accountId = 0): float
     {
         $sql = 'SELECT COALESCE(SUM(CASE WHEN direction = "deposit" THEN amount ELSE -amount END), 0)
                 FROM account_transfers
                 WHERE user_id = ? AND (kind = \'transfer\' OR (kind = \'payout\' AND payout_status = \'paid\'))';
         $params = [$userId];
-        if ($accountId > 0) {
-            $sql .= ' AND account_id = ?';
-            $params[] = $accountId;
+        $ids = is_array($accountId) ? array_values(array_filter(array_map('intval', $accountId))) : ((int)$accountId > 0 ? [(int)$accountId] : []);
+        if ($ids) {
+            $sql .= ' AND account_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            $params = array_merge($params, $ids);
         } else {
             $sql .= ' AND account_id IN (SELECT id FROM accounts WHERE starting_balance IS NOT NULL)';
         }

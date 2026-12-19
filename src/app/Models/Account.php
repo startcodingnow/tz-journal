@@ -63,14 +63,19 @@ class Account
      *
      * @return array<int, array<string, mixed>>
      */
-    public static function withDailyLimits(int $userId): array
+    public static function withDailyLimits(int $userId, int|array $accountId = 0): array
     {
-        $stmt = db()->prepare(
-            'SELECT id, name, daily_loss_limit FROM accounts
-             WHERE user_id = ? AND is_active = 1 AND daily_loss_limit IS NOT NULL
-             ORDER BY name'
-        );
-        $stmt->execute([$userId]);
+        $sql = 'SELECT id, name, daily_loss_limit FROM accounts
+                WHERE user_id = ? AND is_active = 1 AND daily_loss_limit IS NOT NULL';
+        $params = [$userId];
+        $ids = is_array($accountId) ? array_values(array_filter(array_map('intval', $accountId))) : ((int)$accountId > 0 ? [(int)$accountId] : []);
+        if ($ids) {
+            $sql .= ' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            $params = array_merge($params, $ids);
+        }
+        $sql .= ' ORDER BY name';
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
         return $stmt->fetchAll();
     }
 
@@ -139,14 +144,15 @@ class Account
     /**
      * Sum of configured starting balances (optionally one account).
      */
-    public static function startingBalanceSum(int $userId, int $accountId = 0): float
+    public static function startingBalanceSum(int $userId, int|array $accountId = 0): float
     {
         $sql = 'SELECT COALESCE(SUM(starting_balance), 0) FROM accounts
                 WHERE user_id = ? AND is_active = 1 AND starting_balance IS NOT NULL';
         $params = [$userId];
-        if ($accountId > 0) {
-            $sql .= ' AND id = ?';
-            $params[] = $accountId;
+        $ids = is_array($accountId) ? array_values(array_filter(array_map('intval', $accountId))) : ((int)$accountId > 0 ? [(int)$accountId] : []);
+        if ($ids) {
+            $sql .= ' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            $params = array_merge($params, $ids);
         }
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
@@ -156,14 +162,15 @@ class Account
     /**
      * Earliest funding date among accounts in scope (starting balance set), or null.
      */
-    public static function earliestFundedAt(int $userId, int $accountId = 0): ?string
+    public static function earliestFundedAt(int $userId, int|array $accountId = 0): ?string
     {
         $sql = 'SELECT MIN(funded_at) FROM accounts
                 WHERE user_id = ? AND is_active = 1 AND starting_balance IS NOT NULL AND funded_at IS NOT NULL';
         $params = [$userId];
-        if ($accountId > 0) {
-            $sql .= ' AND id = ?';
-            $params[] = $accountId;
+        $ids = is_array($accountId) ? array_values(array_filter(array_map('intval', $accountId))) : ((int)$accountId > 0 ? [(int)$accountId] : []);
+        if ($ids) {
+            $sql .= ' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            $params = array_merge($params, $ids);
         }
         $stmt = db()->prepare($sql);
         $stmt->execute($params);

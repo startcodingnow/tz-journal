@@ -476,3 +476,8 @@ body.chart-fs .chart-panel {
     .journal-grid .j-lab-notes { margin-top: 16px; }
     .journal-grid .j-save { justify-self: start; margin-top: 6px; }
 }
+
+/* Multi-account checkbox box (dashboard + calendar filter bars). */
+.acct-checks { border: 1px solid var(--border); border-radius: 8px; background: var(--bg-soft); padding: 4px 10px; max-height: 130px; overflow-y: auto; }
+.acct-check { display: flex; align-items: center; gap: 7px; font-size: 13px; padding: 2px 0; cursor: pointer; }
+.acct-check input { width: auto; }

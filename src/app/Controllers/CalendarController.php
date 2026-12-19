@@ -27,7 +27,9 @@ class CalendarController
             $month = (new \DateTimeImmutable('now', $et))->format('Y-m');
         }
 
-        $accountId = (int)($_GET['account_id'] ?? 0);
+        // Multi-account selection (checkboxes); none = all accounts.
+        $allowedIds = array_map(static fn ($a): int => (int)$a['id'], Account::forUser($userId));
+        $accountSel = account_selection($allowedIds);
 
         // Month boundaries in ET, converted to UTC for the DB query.
         $first = new \DateTimeImmutable($month . '-01 00:00:00', $et);
@@ -38,7 +40,7 @@ class CalendarController
             $userId,
             $first->setTimezone($utc)->format('Y-m-d H:i:s'),
             $last->setTimezone($utc)->format('Y-m-d H:i:s'),
-            $accountId
+            $accountSel
         );
 
         // Group by ET calendar day.
@@ -102,12 +104,13 @@ class CalendarController
         // (starting balances + transfers before the month began).
         $priorNet = 0.0;
         $priorTransfers = 0.0;
-        if ($accountId > 0) {
-            $stmt = db()->prepare('SELECT COALESCE(SUM(net_pnl), 0) FROM trades WHERE user_id = ? AND account_id = ? AND is_open = 0 AND exit_at < ?');
-            $stmt->execute([$userId, $accountId, $first->setTimezone($utc)->format('Y-m-d H:i:s')]);
+        if ($accountSel) {
+            $in = implode(',', array_fill(0, count($accountSel), '?'));
+            $stmt = db()->prepare("SELECT COALESCE(SUM(net_pnl), 0) FROM trades WHERE user_id = ? AND account_id IN ($in) AND is_open = 0 AND exit_at < ?");
+            $stmt->execute(array_merge([$userId], $accountSel, [$first->setTimezone($utc)->format('Y-m-d H:i:s')]));
             $priorNet = (float)$stmt->fetchColumn();
-            $stmt = db()->prepare('SELECT COALESCE(SUM(CASE WHEN direction = "deposit" THEN amount ELSE -amount END), 0) FROM account_transfers WHERE user_id = ? AND account_id = ? AND transfer_date < ?');
-            $stmt->execute([$userId, $accountId, $first->format('Y-m-d')]);
+            $stmt = db()->prepare("SELECT COALESCE(SUM(CASE WHEN direction = 'deposit' THEN amount ELSE -amount END), 0) FROM account_transfers WHERE user_id = ? AND account_id IN ($in) AND transfer_date < ?");
+            $stmt->execute(array_merge([$userId], $accountSel, [$first->format('Y-m-d')]));
             $priorTransfers = (float)$stmt->fetchColumn();
         } else {
             $stmt = db()->prepare('SELECT COALESCE(SUM(net_pnl), 0) FROM trades WHERE user_id = ? AND is_open = 0 AND exit_at < ?');
@@ -117,7 +120,7 @@ class CalendarController
             $stmt->execute([$userId, $first->format('Y-m-d')]);
             $priorTransfers = (float)$stmt->fetchColumn();
         }
-        $startingSum = Account::startingBalanceSum($userId, $accountId);
+        $startingSum = Account::startingBalanceSum($userId, $accountSel);
         $monthBase = round($startingSum + $priorNet + $priorTransfers, 2);
         $monthTwrPct = $monthBase > 0
             ? round($monthNet / $monthBase * 100, 2)
@@ -146,7 +149,7 @@ class CalendarController
             'prevMonth' => $first->modify('-1 month')->format('Y-m'),
             'nextMonth' => $first->modify('+1 month')->format('Y-m'),
             'accounts' => Account::forUser($userId),
-            'accountId' => $accountId,
+            'accountSel' => $accountSel,
             'curYear' => (int)$first->format('Y'),
             'curMonth' => (int)$first->format('n'),
             'yearFrom' => $yearFrom,

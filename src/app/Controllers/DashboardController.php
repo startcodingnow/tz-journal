@@ -12,7 +12,11 @@ class DashboardController
     {
         $user = require_login();
         $userId = (int)$user['id'];
-        $accountId = (int)($_GET['account_id'] ?? 0);
+
+        // Multi-account selection: checkboxes in the filter bar. None = all
+        // accounts. A legacy single account_id is still honored (old links).
+        $allowedIds = array_map(static fn ($a): int => (int)$a['id'], Account::forUser($userId));
+        $accountSel = account_selection($allowedIds);
 
         // Active-accounts toggle: default ON — "All accounts" aggregates exclude
         // archived accounts. Unchecking includes them everywhere on this page.
@@ -35,10 +39,10 @@ class DashboardController
             $endUtc = (new \DateTimeImmutable($to . ' 23:59:59', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
         }
 
-        $stats = Trade::statsFor($userId, $accountId, $startUtc, $endUtc, $activeOnly);
-        $openCount = Trade::openCount($userId, $accountId, $activeOnly);
-        $recent = Trade::recent($userId, 8, $accountId, $activeOnly);
-        $closed = Trade::closedForCharts($userId, $accountId, $startUtc, $endUtc, $activeOnly);
+        $stats = Trade::statsFor($userId, $accountSel, $startUtc, $endUtc, $activeOnly);
+        $openCount = Trade::openCount($userId, $accountSel, $activeOnly);
+        $recent = Trade::recent($userId, 8, $accountSel, $activeOnly);
+        $closed = Trade::closedForCharts($userId, $accountSel, $startUtc, $endUtc, $activeOnly);
 
         // Aggregate by ET day (realized), ET weekday/hour (by entry time).
         $et = new \DateTimeZone('America/New_York');
@@ -63,9 +67,12 @@ class DashboardController
         // Day-level stats (for the Day win % tile) and the win/loss ratio.
         $tradingDays = count($byDay);
         $greenDays = 0;
+        $redDays = 0;
         foreach ($byDay as $dayNet) {
             if ($dayNet > 0) {
                 $greenDays++;
+            } elseif ($dayNet < 0) {
+                $redDays++;
             }
         }
         $stats['day_win_pct'] = $tradingDays > 0 ? round($greenDays / $tradingDays * 100, 1) : null;
@@ -143,12 +150,12 @@ class DashboardController
         $monthStartUtc = (new \DateTimeImmutable($etNow->format('Y-m-01') . ' 00:00:00', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
         $monthEndUtc = (new \DateTimeImmutable($etNow->format('Y-m-') . $etNow->format('t') . ' 23:59:59', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
 
-        $today = Trade::closedSummaryBetweenUTC($userId, $accountId, $todayStartUtc, $todayEndUtc, $activeOnly);
-        $monthToDate = Trade::closedSummaryBetweenUTC($userId, $accountId, $monthStartUtc, $monthEndUtc, $activeOnly);
+        $today = Trade::closedSummaryBetweenUTC($userId, $accountSel, $todayStartUtc, $todayEndUtc, $activeOnly);
+        $monthToDate = Trade::closedSummaryBetweenUTC($userId, $accountSel, $monthStartUtc, $monthEndUtc, $activeOnly);
 
         // Prop daily loss limits: realized net per account for today (ET).
         $limitRows = [];
-        $limitAccounts = Account::withDailyLimits($userId);
+        $limitAccounts = Account::withDailyLimits($userId, $accountSel);
         if ($limitAccounts) {
             $todayNet = Trade::netByAccountBetweenUTC($userId, $todayStartUtc, $todayEndUtc);
             foreach ($limitAccounts as $la) {
@@ -166,7 +173,7 @@ class DashboardController
         }
 
         // Long vs short net, average hold time, derived tile values.
-        $bySide = Trade::netBySide($userId, $accountId, $activeOnly);
+        $bySide = Trade::netBySide($userId, $accountSel, $activeOnly);
 
         $holdSum = 0;
         $holdCount = 0;
@@ -188,8 +195,8 @@ class DashboardController
             : null;
 
         // Account value & trading return (needs configured starting balances).
-        $startingSum = Account::startingBalanceSum($userId, $accountId);
-        $transferNet = \App\Models\AccountTransfer::netSum($userId, $accountId);
+        $startingSum = Account::startingBalanceSum($userId, $accountSel);
+        $transferNet = \App\Models\AccountTransfer::netSum($userId, $accountSel);
         $accountValue = $startingSum + (float)$stats['net_pnl'] + $transferNet;
         $pnlPct = $startingSum > 0
             ? round((float)$stats['net_pnl'] / $startingSum * 100, 1)
@@ -203,9 +210,9 @@ class DashboardController
         }
         $twrResult = \App\Services\Twr::compute(
             $startingSum,
-            Account::earliestFundedAt($userId, $accountId),
+            Account::earliestFundedAt($userId, $accountSel),
             $dailyPnl,
-            \App\Models\AccountTransfer::rowsFor($userId, $accountId)
+            \App\Models\AccountTransfer::rowsFor($userId, $accountSel)
         );
 
         view('dashboard/index', [
@@ -213,7 +220,7 @@ class DashboardController
             'openCount' => $openCount,
             'recent' => $recent,
             'accounts' => Account::forUser($userId, !$activeOnly),
-            'accountId' => $accountId,
+            'accountSel' => $accountSel,
             'activeOnly' => $activeOnly,
             'hasTrades' => count($closed) > 0,
             'chart' => $chart,
@@ -225,6 +232,7 @@ class DashboardController
             'limitRows' => $limitRows,
             'tradingDays' => $tradingDays,
             'greenDays' => $greenDays,
+            'redDays' => $redDays,
             'today' => $today,
             'monthToDate' => $monthToDate,
             'bySide' => $bySide,
