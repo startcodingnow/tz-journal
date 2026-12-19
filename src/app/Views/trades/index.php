@@ -11,15 +11,17 @@ require __DIR__ . '/../layout/header.php';
 <section class="card" style="margin-bottom: 18px;">
     <form method="get" action="<?= url('/trades') ?>" class="toolbar card-body">
         <label class="field">
-            <span>Account</span>
-            <select name="account_id">
-                <option value="0">All accounts</option>
+            <span>Accounts <?= info_tip('Check the accounts to include — none checked = all accounts. Carried over when you click a day in the calendar.', 'below') ?></span>
+            <div class="acct-checks">
+                <label class="acct-check"><input type="checkbox" id="trAcctAll" autocomplete="off"><span class="muted">All accounts</span></label>
                 <?php foreach ($accounts as $a): ?>
-                    <option value="<?= (int)$a['id'] ?>" <?= $filters['account_id'] === (int)$a['id'] ? 'selected' : '' ?>>
-                        <?= e($a['name']) ?>
-                    </option>
+                    <label class="acct-check">
+                        <input type="checkbox" name="accounts[]" value="<?= (int)$a['id'] ?>" class="acct-one" autocomplete="off"
+                               <?= in_array((int)$a['id'], $accountSel, true) ? 'checked' : '' ?>>
+                        <span><?= e($a['name']) ?></span>
+                    </label>
                 <?php endforeach; ?>
-            </select>
+            </div>
         </label>
         <label class="field">
             <span>Instrument</span>
@@ -152,7 +154,7 @@ require __DIR__ . '/../layout/header.php';
     <?php else: ?>
         <div class="empty" style="margin: 0; border: 0;">
             <strong>No trades found.</strong><br>
-            <?php if ($filters['account_id'] || $filters['instrument_id'] || $filters['side']): ?>
+            <?php if ($accountSel || $filters['instrument_id'] || $filters['side']): ?>
                 Try clearing the filters &mdash; or <a href="<?= url('/import') ?>">import a NinjaTrader export</a>.
             <?php else: ?>
                 <a href="<?= url('/import') ?>">Import a NinjaTrader export</a> or
@@ -170,6 +172,21 @@ require __DIR__ . '/../layout/header.php';
                 return;
             }
             window.location.assign(row.dataset.href);
+        });
+    });
+})();
+</script>
+<script>
+(function () {
+    var all = document.getElementById('trAcctAll');
+    var ones = Array.prototype.slice.call(document.querySelectorAll('.acct-one'));
+    if (!all) { return; }
+    all.addEventListener('change', function () {
+        ones.forEach(function (c) { c.checked = all.checked; });
+    });
+    ones.forEach(function (c) {
+        c.addEventListener('change', function () {
+            if (ones.some(function (x) { return x.checked; })) { all.checked = false; }
         });
     });
 })();

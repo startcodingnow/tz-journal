@@ -10,7 +10,7 @@ class Trade
      *
      * @return array<string, mixed>
      */
-    public static function statsFor(int $userId, int $accountId = 0, ?string $startUtc = null, ?string $endUtc = null, bool $activeOnly = false): array
+    public static function statsFor(int $userId, int|array $accountId = 0, ?string $startUtc = null, ?string $endUtc = null, bool $activeOnly = false): array
     {
         $sql = 'SELECT
                 COUNT(*) AS trades,
@@ -26,11 +26,8 @@ class Trade
              FROM trades
              WHERE user_id = ? AND is_open = 0';
         $params = [$userId];
-        if ($accountId > 0) {
-            $sql .= ' AND account_id = ?';
-            $params[] = $accountId;
-        }
-        $sql .= self::activeAccountSql($activeOnly, $accountId);
+        $sql .= self::accountInSql($accountId, 'account_id', $params);
+        $sql .= self::activeAccountSql($activeOnly, 0);
         if ($startUtc !== null) {
             $sql .= ' AND exit_at >= ?';
             $params[] = $startUtc;
@@ -64,15 +61,12 @@ class Trade
         return $s;
     }
 
-    public static function openCount(int $userId, int $accountId = 0, bool $activeOnly = false): int
+    public static function openCount(int $userId, int|array $accountId = 0, bool $activeOnly = false): int
     {
         $sql = 'SELECT COUNT(*) AS c FROM trades WHERE user_id = ? AND is_open = 1';
         $params = [$userId];
-        if ($accountId > 0) {
-            $sql .= ' AND account_id = ?';
-            $params[] = $accountId;
-        }
-        $sql .= self::activeAccountSql($activeOnly, $accountId);
+        $sql .= self::accountInSql($accountId, 'account_id', $params);
+        $sql .= self::activeAccountSql($activeOnly, 0);
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
         return (int)$stmt->fetch()['c'];
@@ -83,7 +77,7 @@ class Trade
      *
      * @return array<int, array<string, mixed>>
      */
-    public static function recent(int $userId, int $limit = 10, int $accountId = 0, bool $activeOnly = false): array
+    public static function recent(int $userId, int $limit = 10, int|array $accountId = 0, bool $activeOnly = false): array
     {
         $sql = 'SELECT t.id, t.side, t.quantity, t.entry_price, t.exit_price, t.entry_at, t.exit_at,
                     t.net_pnl, t.is_open, i.symbol, a.name AS account_name
@@ -92,11 +86,8 @@ class Trade
              JOIN accounts a ON a.id = t.account_id
              WHERE t.user_id = ?';
         $params = [$userId];
-        if ($accountId > 0) {
-            $sql .= ' AND t.account_id = ?';
-            $params[] = $accountId;
-        }
-        $sql .= self::activeAccountSql($activeOnly, $accountId, 't.account_id');
+        $sql .= self::accountInSql($accountId, 't.account_id', $params);
+        $sql .= self::activeAccountSql($activeOnly, 0, 't.account_id');
         $sql .= ' ORDER BY COALESCE(t.exit_at, t.entry_at) DESC LIMIT ' . (int)$limit;
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
@@ -171,6 +162,13 @@ class Trade
             $where[] = 't.account_id = ?';
             $params[] = (int)$filters['account_id'];
         }
+        if (!empty($filters['account_ids']) && is_array($filters['account_ids'])) {
+            $ids = array_values(array_filter(array_map('intval', $filters['account_ids'])));
+            if ($ids) {
+                $where[] = 't.account_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+                $params = array_merge($params, $ids);
+            }
+        }
         if (!empty($filters['instrument_id'])) {
             $where[] = 't.instrument_id = ?';
             $params[] = (int)$filters['instrument_id'];
@@ -200,16 +198,13 @@ class Trade
      *
      * @return array<int, array<string, mixed>>
      */
-    public static function closedBetweenUTC(int $userId, string $startUtc, string $endUtc, int $accountId = 0): array
+    public static function closedBetweenUTC(int $userId, string $startUtc, string $endUtc, int|array $accountId = 0): array
     {
         $sql = 'SELECT t.exit_at, t.net_pnl, t.commission
                 FROM trades t
                 WHERE t.user_id = ? AND t.is_open = 0 AND t.exit_at >= ? AND t.exit_at <= ?';
         $params = [$userId, $startUtc, $endUtc];
-        if ($accountId > 0) {
-            $sql .= ' AND t.account_id = ?';
-            $params[] = $accountId;
-        }
+        $sql .= self::accountInSql($accountId, 't.account_id', $params);
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll();
@@ -267,18 +262,15 @@ class Trade
      *
      * @return array<int, array<string, mixed>>
      */
-    public static function closedForCharts(int $userId, int $accountId = 0, ?string $startUtc = null, ?string $endUtc = null, bool $activeOnly = false): array
+    public static function closedForCharts(int $userId, int|array $accountId = 0, ?string $startUtc = null, ?string $endUtc = null, bool $activeOnly = false): array
     {
         $sql = 'SELECT t.entry_at, t.exit_at, t.net_pnl, t.side, t.r_multiple, i.symbol
                 FROM trades t
                 JOIN instruments i ON i.id = t.instrument_id
                 WHERE t.user_id = ? AND t.is_open = 0';
         $params = [$userId];
-        if ($accountId > 0) {
-            $sql .= ' AND t.account_id = ?';
-            $params[] = $accountId;
-        }
-        $sql .= self::activeAccountSql($activeOnly, $accountId, 't.account_id');
+        $sql .= self::accountInSql($accountId, 't.account_id', $params);
+        $sql .= self::activeAccountSql($activeOnly, 0, 't.account_id');
         if ($startUtc !== null) {
             $sql .= ' AND t.exit_at >= ?';
             $params[] = $startUtc;
@@ -405,17 +397,14 @@ class Trade
      *
      * @return array{net: float, trades: int}
      */
-    public static function closedSummaryBetweenUTC(int $userId, int $accountId, string $startUtc, string $endUtc, bool $activeOnly = false): array
+    public static function closedSummaryBetweenUTC(int $userId, int|array $accountId, string $startUtc, string $endUtc, bool $activeOnly = false): array
     {
         $sql = 'SELECT COALESCE(SUM(net_pnl), 0) AS net, COUNT(*) AS trades
                 FROM trades
                 WHERE user_id = ? AND is_open = 0 AND exit_at >= ? AND exit_at <= ?';
         $params = [$userId, $startUtc, $endUtc];
-        if ($accountId > 0) {
-            $sql .= ' AND account_id = ?';
-            $params[] = $accountId;
-        }
-        $sql .= self::activeAccountSql($activeOnly, $accountId);
+        $sql .= self::accountInSql($accountId, 'account_id', $params);
+        $sql .= self::activeAccountSql($activeOnly, 0);
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
         $row = $stmt->fetch() ?: [];
@@ -427,18 +416,15 @@ class Trade
      *
      * @return array<string, array{net: float, trades: int, wins: int}>
      */
-    public static function netBySide(int $userId, int $accountId = 0, bool $activeOnly = false): array
+    public static function netBySide(int $userId, int|array $accountId = 0, bool $activeOnly = false): array
     {
         $sql = 'SELECT side, COALESCE(SUM(net_pnl), 0) AS net, COUNT(*) AS trades,
                     COALESCE(SUM(CASE WHEN net_pnl > 0 THEN 1 ELSE 0 END), 0) AS wins
              FROM trades
              WHERE user_id = ? AND is_open = 0';
         $params = [$userId];
-        if ($accountId > 0) {
-            $sql .= ' AND account_id = ?';
-            $params[] = $accountId;
-        }
-        $sql .= self::activeAccountSql($activeOnly, $accountId);
+        $sql .= self::accountInSql($accountId, 'account_id', $params);
+        $sql .= self::activeAccountSql($activeOnly, 0);
         $sql .= ' GROUP BY side';
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
@@ -457,6 +443,41 @@ class Trade
      * SQL fragment for "all accounts" aggregates: with $activeOnly, exclude
      * trades of archived accounts. A specific account filter makes it moot.
      */
+    /**
+     * Normalize an account filter to a list of positive ids.
+     * Accepts a single id (0 = no restriction), a list, or null.
+     *
+     * @param int|array<int, int>|null $accountId
+     * @return array<int, int>
+     */
+    private static function normalizeAccounts($accountId): array
+    {
+        if (is_array($accountId)) {
+            $ids = array_map('intval', $accountId);
+        } elseif ($accountId !== null && (int)$accountId > 0) {
+            $ids = [(int)$accountId];
+        } else {
+            return [];
+        }
+        return array_values(array_unique(array_filter($ids, static fn ($v): bool => $v > 0)));
+    }
+
+    /**
+     * SQL fragment + bound params for an account restriction.
+     *
+     * @param int|array<int, int>|null $accountId
+     * @param array<int, mixed> $params appended in place
+     */
+    private static function accountInSql($accountId, string $col, array &$params): string
+    {
+        $ids = self::normalizeAccounts($accountId);
+        if (!$ids) {
+            return '';
+        }
+        $params = array_merge($params, $ids);
+        return ' AND ' . $col . ' IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+    }
+
     private static function activeAccountSql(bool $activeOnly, int $accountId, string $col = 'account_id'): string
     {
         return ($activeOnly && $accountId === 0)

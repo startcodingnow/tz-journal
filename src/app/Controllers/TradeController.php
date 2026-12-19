@@ -22,8 +22,14 @@ class TradeController
         $user = require_login();
         $userId = (int)$user['id'];
 
+        // Multi-account selection (checkboxes in the filter bar; none = all).
+        // A calendar day drill-down arrives as accounts[] alongside the date.
+        $allowedIds = array_map(static fn ($a): int => (int)$a['id'], Account::forUser($userId));
+        $accountSel = account_selection($allowedIds);
+
         $filters = [
-            'account_id' => (int)($_GET['account_id'] ?? 0),
+            'account_id' => 0,
+            'account_ids' => $accountSel,
             'instrument_id' => (int)($_GET['instrument_id'] ?? 0),
             'side' => in_array($_GET['side'] ?? '', ['long', 'short'], true) ? (string)$_GET['side'] : '',
             'date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['date'] ?? '')) ? (string)$_GET['date'] : '',
@@ -33,6 +39,7 @@ class TradeController
             'trades' => Trade::filtered($userId, $filters, 200),
             'totals' => Trade::filteredTotals($userId, $filters),
             'filters' => $filters,
+            'accountSel' => $accountSel,
             'accounts' => Account::forUser($userId),
             'instruments' => Instrument::all(),
             'dayNote' => $filters['date'] !== '' ? DayNote::find($userId, $filters['date']) : null,
