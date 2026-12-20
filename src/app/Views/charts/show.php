@@ -113,7 +113,7 @@ if ($pkg['first_event_utc'] !== null && $pkg['last_event_utc'] !== null) {
 
 <script>window.__PKG__ = <?= json_encode($chart, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;</script>
 <script>window.__MARKET__ = <?= json_encode($market, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;</script>
-<script src="<?= url('assets/js/vendor/lightweight-charts.standalone.production.js') ?>"></script>
+<script src="<?= asset_url('assets/js/vendor/lightweight-charts.standalone.production.js') ?>"></script>
 <script>
 (function () {
     var P = window.__PKG__;

@@ -8,7 +8,7 @@ $u = auth();
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($title ?? config('app.name')) ?></title>
-    <link rel="stylesheet" href="<?= url('assets/css/app.css') ?>">
+    <link rel="stylesheet" href="<?= asset_url('assets/css/app.css') ?>">
 </head>
 <body>
 <?php if ($u): ?>

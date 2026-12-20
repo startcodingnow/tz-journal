@@ -312,7 +312,7 @@ require __DIR__ . '/../layout/header.php';
 </section>
 
 <script>window.__CHARTS__ = <?= json_encode($chart, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;</script>
-<script src="<?= url('assets/js/vendor/chart.umd.min.js') ?>"></script>
+<script src="<?= asset_url('assets/js/vendor/chart.umd.min.js') ?>"></script>
 <script>
 (function () {
     if (typeof Chart === 'undefined' || !window.__CHARTS__) return;

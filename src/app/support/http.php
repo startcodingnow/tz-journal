@@ -13,6 +13,22 @@ function url(string $path = '/'): string
 }
 
 /**
+ * Versioned asset URL for cache-busting: appends ?v=<file mtime> so browsers
+ * fetch a fresh copy immediately after every deploy. Needed because Hostinger
+ * serves static assets with `cache-control: max-age=604800` — without the
+ * version param, a synced CSS/JS change would stay invisible for up to 7 days
+ * unless the user hard-refreshes. rsync preserves mtimes (-t), so the version
+ * only changes when a file actually changes. Falls back to the plain URL when
+ * the mtime is unavailable.
+ */
+function asset_url(string $path): string
+{
+    $file = dirname(__DIR__, 2) . '/public/' . ltrim($path, '/');
+    $v = @filemtime($file);
+    return url($path) . ($v !== false ? '?v=' . $v : '');
+}
+
+/**
  * Multi-account selection shared by Dashboard, Calendar and Trades.
  *
  * Resolution order:
