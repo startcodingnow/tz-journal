@@ -40,19 +40,9 @@ foreach ($accountSel as $selId) {
                 <?php endfor; ?>
             </select>
         </label>
-        <label class="field">
-            <span>Accounts <?= info_tip('Check the accounts to include — none checked = all accounts.', 'below') ?></span>
-            <div class="acct-checks">
-                <label class="acct-check"><input type="checkbox" id="calAcctAll" autocomplete="off"><span class="muted">All accounts</span></label>
-                <?php foreach ($accounts as $a): ?>
-                    <label class="acct-check">
-                        <input type="checkbox" name="accounts[]" value="<?= (int)$a['id'] ?>" class="acct-one" autocomplete="off"
-                               <?= in_array((int)$a['id'], $accountSel, true) ? 'checked' : '' ?>>
-                        <span><?= e($a['name']) ?></span>
-                    </label>
-                <?php endforeach; ?>
-            </div>
-        </label>
+        <div class="acct-dd-holder" style="margin-bottom: 0;">
+            <?php require __DIR__ . '/../partials/account_filter.php'; ?>
+        </div>
         <button type="submit" class="btn btn-primary">Show</button>
     </form>
 </section>

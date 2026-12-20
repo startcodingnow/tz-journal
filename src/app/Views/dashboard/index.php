@@ -6,19 +6,9 @@ require __DIR__ . '/../layout/header.php';
 <div class="page-head">
     <h1>Dashboard</h1>
     <form method="get" action="<?= url('/') ?>" class="toolbar" style="margin: 0;">
-        <label class="field" style="margin-bottom: 0; min-width: 175px;">
-            <span>Accounts <?= info_tip('Check the accounts to include — none checked = all accounts.', 'below') ?></span>
-            <div class="acct-checks">
-                <label class="acct-check"><input type="checkbox" id="acctAll" autocomplete="off"><span class="muted">All accounts</span></label>
-                <?php foreach ($accounts as $a): ?>
-                    <label class="acct-check">
-                        <input type="checkbox" name="accounts[]" value="<?= (int)$a['id'] ?>" class="acct-one" autocomplete="off"
-                               <?= in_array((int)$a['id'], $accountSel, true) ? 'checked' : '' ?>>
-                        <span><?= e($a['name']) ?><?= (int)$a['is_active'] === 0 ? ' (archived)' : '' ?></span>
-                    </label>
-                <?php endforeach; ?>
-            </div>
-        </label>
+        <div class="acct-dd-holder" style="margin-bottom: 0;">
+            <?php require __DIR__ . '/../partials/account_filter.php'; ?>
+        </div>
         <label class="field" style="margin-bottom: 0; min-width: 130px;">
             <span>From (ET)</span>
             <input type="date" name="from" value="<?= e($from) ?>">
@@ -37,25 +27,10 @@ require __DIR__ . '/../layout/header.php';
         </label>
         <button type="submit" class="btn btn-primary" style="height: 37px;">Apply</button>
         <?php if ($from !== '' || $to !== '' || !$activeOnly || $accountSel): ?>
-            <a class="btn" href="<?= url('/') ?>" style="height: 37px;">Clear</a>
+            <a class="btn" href="<?= url('/?accounts[]=0') ?>" style="height: 37px;">Clear</a>
         <?php endif; ?>
     </form>
 </div>
-<script>
-(function () {
-    var all = document.getElementById('acctAll');
-    var ones = Array.prototype.slice.call(document.querySelectorAll('.acct-one'));
-    if (!all) { return; }
-    all.addEventListener('change', function () {
-        ones.forEach(function (c) { c.checked = all.checked; });
-    });
-    ones.forEach(function (c) {
-        c.addEventListener('change', function () {
-            if (ones.some(function (x) { return x.checked; })) { all.checked = false; }
-        });
-    });
-})();
-</script>
 
 <?php if ($from !== '' || $to !== ''): ?>
 <div class="notice">
