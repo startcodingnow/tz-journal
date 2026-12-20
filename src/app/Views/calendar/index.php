@@ -24,6 +24,9 @@ foreach ($accountSel as $selId) {
 
 <section class="card" style="margin-bottom: 18px;">
     <form method="get" action="<?= url('/calendar') ?>" class="toolbar card-body">
+        <div class="acct-dd-holder" style="margin-bottom: 0;">
+            <?php require __DIR__ . '/../partials/account_filter.php'; ?>
+        </div>
         <label class="field">
             <span>Month</span>
             <select name="m">
@@ -40,9 +43,6 @@ foreach ($accountSel as $selId) {
                 <?php endfor; ?>
             </select>
         </label>
-        <div class="acct-dd-holder" style="margin-bottom: 0;">
-            <?php require __DIR__ . '/../partials/account_filter.php'; ?>
-        </div>
         <button type="submit" class="btn btn-primary">Show</button>
     </form>
 </section>
