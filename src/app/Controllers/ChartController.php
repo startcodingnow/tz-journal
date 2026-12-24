@@ -17,15 +17,17 @@ class ChartController
         // Optional ET date range (by trade/package day). Default: last 30 days —
         // with journal trades included the full history is too long for one page.
         $et = new \DateTimeZone('America/New_York');
-        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['from'] ?? '')) ? (string)$_GET['from'] : '';
-        $to = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['to'] ?? '')) ? (string)$_GET['to'] : '';
+        $from = valid_ymd((string)($_GET['from'] ?? '')) ? (string)$_GET['from'] : '';
+        $to = valid_ymd((string)($_GET['to'] ?? '')) ? (string)$_GET['to'] : '';
         $filtered = $from !== '' || $to !== '';
         if ($from === '') {
             $from = (new \DateTimeImmutable('now', $et))->modify('-29 days')->format('Y-m-d');
         }
-        $fromUtc = (new \DateTimeImmutable($from . ' 00:00:00', $et))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-        $toUtc = $to !== ''
-            ? (new \DateTimeImmutable($to . ' 23:59:59', $et))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s')
+        $fromBounds = et_day_bounds_utc($from);
+        $toBounds = $to !== '' ? et_day_bounds_utc($to) : null;
+        $fromUtc = $fromBounds !== null ? $fromBounds[0] : '';
+        $toUtc = $toBounds !== null
+            ? $toBounds[1]
             : (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d H:i:s');
 
         $packages = TradePackage::forUser($userId);
@@ -91,9 +93,10 @@ class ChartController
                 gmdate('Y-m-d H:i:s', $exitTs + 21600)
             );
 
-        // Initial view: the trade's session at native resolution.
-        $sessionFrom = gmdate('Y-m-d 00:00:00', $entryTs);
-        $sessionTo = gmdate('Y-m-d 23:59:59', $entryTs);
+        // Initial view: the trade's ET calendar day at native resolution.
+        $sessionBounds = et_day_bounds_for_ts($entryTs);
+        $sessionFrom = $sessionBounds[0];
+        $sessionTo = $sessionBounds[1];
         $tf = MarketBar::resolutionFor($instrumentId, $sessionFrom, $sessionTo);
         $barRows = MarketBar::fetchRange($instrumentId, $tf, $sessionFrom, $sessionTo);
 
@@ -300,6 +303,9 @@ class ChartController
         // BEFORE the trade, so context extends to its left.
         $presets = $this->marketPresets($instrumentId, $firstEventTs, $coverage);
 
+        $feeBase = (float)config('fees.nt_commission_per_side', 0.39);
+        $feeExtra = (float)($pkg['extra_fee_per_side'] ?? 0.0);
+
         view('charts/show', [
             'pkg' => $pkg,
             'bars' => $bars,
@@ -311,6 +317,9 @@ class ChartController
                 'presets' => $presets,
                 'etShift' => $etShift,
             ],
+            'feeBase' => $feeBase,
+            'feeExtra' => $feeExtra,
+            'feePerSide' => $feeBase + $feeExtra,
         ]);
     }
 
@@ -325,7 +334,7 @@ class ChartController
 
         header('Content-Type: application/json; charset=utf-8');
 
-        if ($symbol === '' || !preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $from) || !preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $to)) {
+        if ($symbol === '' || !valid_utc_datetime($from) || !valid_utc_datetime($to)) {
             echo json_encode(['ok' => false, 'error' => 'Invalid parameters.']);
             return;
         }
@@ -379,18 +388,23 @@ class ChartController
      */
     private function marketPresets(int $instrumentId, int $anchorTs, ?array $coverage): array
     {
-        $dayStart = (int)strtotime(gmdate('Y-m-d', $anchorTs) . ' 00:00:00');
-        $dayEnd = $dayStart + 86400 - 1;
-        $mkRange = static fn (string $label, int $fromTs, int $toTs): array => [
+        // Presets are anchored on the ET calendar day (DST-safe calendar math),
+        // not the UTC calendar day, so "Session" matches the app's ET convention.
+        $et = new \DateTimeZone('America/New_York');
+        $utc = new \DateTimeZone('UTC');
+        $anchorEt = (new \DateTimeImmutable('@' . $anchorTs))->setTimezone($et);
+        $dayStartEt = $anchorEt->setTime(0, 0, 0);
+        $dayEndEt = $anchorEt->setTime(23, 59, 59);
+        $mkRange = static fn (string $label, \DateTimeImmutable $fromEt, \DateTimeImmutable $toEt): array => [
             'label' => $label,
-            'from' => gmdate('Y-m-d H:i:s', $fromTs),
-            'to' => gmdate('Y-m-d H:i:s', $toTs),
+            'from' => $fromEt->setTimezone($utc)->format('Y-m-d H:i:s'),
+            'to' => $toEt->setTimezone($utc)->format('Y-m-d H:i:s'),
         ];
         $presets = [
-            $mkRange('Session', $dayStart, $dayEnd),
-            $mkRange('Week', $dayStart - 7 * 86400, $dayEnd + 86400),
-            $mkRange('Month', $dayStart - 30 * 86400, $dayEnd + 86400),
-            $mkRange('3 Months', $dayStart - 90 * 86400, $dayEnd + 86400),
+            $mkRange('Session', $dayStartEt, $dayEndEt),
+            $mkRange('Week', $dayStartEt->modify('-7 days'), $dayEndEt->modify('+1 day')),
+            $mkRange('Month', $dayStartEt->modify('-30 days'), $dayEndEt->modify('+1 day')),
+            $mkRange('3 Months', $dayStartEt->modify('-90 days'), $dayEndEt->modify('+1 day')),
         ];
         if ($coverage !== null) {
             $presets[] = ['label' => 'All data', 'from' => $coverage['from'], 'to' => $coverage['to']];

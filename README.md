@@ -61,7 +61,7 @@ storage/        screenshots, outside the web root (create next to src/)
 ## Testing & quality
 
 ```bash
-docker exec tz-web php /var/www/html/tests/run.php   # 30 contract tests, no DB needed
+docker exec tz-web php /var/www/html/tests/run.php   # 46 contract tests, no DB needed
 ```
 
 TWR, market-bar aggregation, clock alignment and fingerprint dedup are covered

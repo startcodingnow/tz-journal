@@ -25,18 +25,20 @@ class DashboardController
         // Optional ET date range (realized / exit dates). Empty = all-time.
         $from = (string)($_GET['from'] ?? '');
         $to = (string)($_GET['to'] ?? '');
-        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) ? $from : '';
-        $to = preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) ? $to : '';
+        $from = valid_ymd($from) ? $from : '';
+        $to = valid_ymd($to) ? $to : '';
 
         $et = new \DateTimeZone('America/New_York');
         $utc = new \DateTimeZone('UTC');
         $startUtc = null;
         $endUtc = null;
         if ($from !== '') {
-            $startUtc = (new \DateTimeImmutable($from . ' 00:00:00', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
+            $bounds = et_day_bounds_utc($from);
+            $startUtc = $bounds !== null ? $bounds[0] : null;
         }
         if ($to !== '') {
-            $endUtc = (new \DateTimeImmutable($to . ' 23:59:59', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
+            $bounds = et_day_bounds_utc($to);
+            $endUtc = $bounds !== null ? $bounds[1] : null;
         }
 
         $stats = Trade::statsFor($userId, $accountSel, $startUtc, $endUtc, $activeOnly);

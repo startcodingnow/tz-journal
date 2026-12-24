@@ -2,10 +2,21 @@
 $title = 'Trades';
 $u = require_login();
 require __DIR__ . '/../layout/header.php';
+
+$page = (int)($page ?? 1);
+$perPage = (int)($perPage ?? 100);
+$totalCount = (int)($totalCount ?? count($trades));
+$totalPages = (int)($totalPages ?? 1);
+$pageQuery = (array)($pageQuery ?? []);
+$pageUrl = static function (int $p) use ($pageQuery): string {
+    $q = $pageQuery;
+    $q['page'] = $p;
+    return url('/trades?' . http_build_query($q));
+};
 ?>
 <div class="page-head">
     <h1>Trades</h1>
-    <span class="muted">USD &middot; times in New York (ET) &middot; showing latest 200</span>
+    <span class="muted">USD &middot; times in New York (ET)</span>
 </div>
 
 <section class="card" style="margin-bottom: 18px;">
@@ -140,6 +151,54 @@ require __DIR__ . '/../layout/header.php';
                 <?php endforeach; ?>
                 </tbody>
             </table>
+        </div>
+        <?php
+        $showFrom = $totalCount > 0 ? ($page - 1) * $perPage + 1 : 0;
+        $showTo = min($totalCount, $page * $perPage);
+        $pageNumbers = [];
+        $numStart = max(1, $page - 2);
+        $numEnd = min($totalPages, $page + 2);
+        if ($numStart > 1) {
+            $pageNumbers[] = 1;
+            if ($numStart > 2) {
+                $pageNumbers[] = 0;
+            }
+        }
+        for ($p = $numStart; $p <= $numEnd; $p++) {
+            $pageNumbers[] = $p;
+        }
+        if ($numEnd < $totalPages) {
+            if ($numEnd < $totalPages - 1) {
+                $pageNumbers[] = 0;
+            }
+            $pageNumbers[] = $totalPages;
+        }
+        ?>
+        <div class="pager">
+            <span class="pager-info">Showing <?= $showFrom ?>&ndash;<?= $showTo ?> of <?= $totalCount ?> trade<?= $totalCount === 1 ? '' : 's' ?></span>
+            <?php if ($totalPages > 1): ?>
+                <nav class="pager-links" aria-label="Trade pages">
+                    <?php if ($page > 1): ?>
+                        <a class="btn btn-sm" href="<?= e($pageUrl($page - 1)) ?>" rel="prev">&lsaquo; Prev</a>
+                    <?php else: ?>
+                        <span class="btn btn-sm pager-disabled" aria-disabled="true">&lsaquo; Prev</span>
+                    <?php endif; ?>
+                    <?php foreach ($pageNumbers as $n): ?>
+                        <?php if ($n === 0): ?>
+                            <span class="pager-gap">&hellip;</span>
+                        <?php elseif ($n === $page): ?>
+                            <span class="btn btn-sm pager-current" aria-current="page"><?= $n ?></span>
+                        <?php else: ?>
+                            <a class="btn btn-sm" href="<?= e($pageUrl($n)) ?>"><?= $n ?></a>
+                        <?php endif; ?>
+                    <?php endforeach; ?>
+                    <?php if ($page < $totalPages): ?>
+                        <a class="btn btn-sm" href="<?= e($pageUrl($page + 1)) ?>" rel="next">Next &rsaquo;</a>
+                    <?php else: ?>
+                        <span class="btn btn-sm pager-disabled" aria-disabled="true">Next &rsaquo;</span>
+                    <?php endif; ?>
+                </nav>
+            <?php endif; ?>
         </div>
     <?php else: ?>
         <div class="empty" style="margin: 0; border: 0;">

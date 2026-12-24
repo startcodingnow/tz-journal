@@ -27,7 +27,7 @@ class TradePackage
     public static function findForUser(int $userId, int $id): ?array
     {
         $stmt = db()->prepare(
-            'SELECT p.*, a.name AS account_name, i.symbol
+            'SELECT p.*, a.name AS account_name, a.extra_fee_per_side, i.symbol
              FROM trade_packages p
              JOIN accounts a ON a.id = p.account_id
              JOIN instruments i ON i.id = p.instrument_id

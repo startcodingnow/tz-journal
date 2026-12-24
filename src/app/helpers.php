@@ -12,4 +12,5 @@ require __DIR__ . '/support/auth.php';
 require __DIR__ . '/support/csrf.php';
 require __DIR__ . '/support/flash.php';
 require __DIR__ . '/support/format.php';
+require __DIR__ . '/support/dates.php';
 require __DIR__ . '/support/validation.php';

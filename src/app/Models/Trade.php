@@ -100,9 +100,11 @@ class Trade
      * @param array<string, mixed> $filters
      * @return array<int, array<string, mixed>>
      */
-    public static function filtered(int $userId, array $filters, int $limit = 200): array
+    public static function filtered(int $userId, array $filters, int $limit = 100, int $offset = 0): array
     {
         [$where, $params] = self::filterWhere($userId, $filters);
+        $limit = max(1, min(500, $limit));
+        $offset = max(0, $offset);
 
         $stmt = db()->prepare(
             'SELECT t.*, i.symbol, a.name AS account_name
@@ -110,11 +112,26 @@ class Trade
              JOIN instruments i ON i.id = t.instrument_id
              JOIN accounts a ON a.id = t.account_id
              WHERE ' . implode(' AND ', $where) . '
-             ORDER BY COALESCE(t.exit_at, t.entry_at) DESC
-             LIMIT ' . (int)$limit
+             ORDER BY COALESCE(t.exit_at, t.entry_at) DESC, t.id DESC
+             LIMIT ' . $limit . ' OFFSET ' . $offset
         );
         $stmt->execute($params);
         return $stmt->fetchAll();
+    }
+
+    /**
+     * Count all trades matching the filters (open and closed, same WHERE as filtered()).
+     *
+     * @param array<string, mixed> $filters
+     */
+    public static function filteredCount(int $userId, array $filters): int
+    {
+        [$where, $params] = self::filterWhere($userId, $filters);
+        $stmt = db()->prepare(
+            'SELECT COUNT(*) FROM trades t WHERE ' . implode(' AND ', $where)
+        );
+        $stmt->execute($params);
+        return (int)$stmt->fetchColumn();
     }
 
     /**
@@ -177,17 +194,16 @@ class Trade
             $where[] = 't.side = ?';
             $params[] = (string)$filters['side'];
         }
-        if (!empty($filters['date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$filters['date'])) {
+        if (!empty($filters['date']) && is_string($filters['date']) && valid_ymd($filters['date'])) {
             // Filter by the New York calendar day of the trade's exit.
-            $et = new \DateTimeZone('America/New_York');
-            $utc = new \DateTimeZone('UTC');
-            $dayStart = (new \DateTimeImmutable($filters['date'] . ' 00:00:00', $et))->setTimezone($utc);
-            $dayEnd = (new \DateTimeImmutable($filters['date'] . ' 23:59:59', $et))->setTimezone($utc);
-            $where[] = 't.is_open = 0';
-            $where[] = 't.exit_at >= ?';
-            $params[] = $dayStart->format('Y-m-d H:i:s');
-            $where[] = 't.exit_at <= ?';
-            $params[] = $dayEnd->format('Y-m-d H:i:s');
+            $bounds = et_day_bounds_utc($filters['date']);
+            if ($bounds !== null) {
+                $where[] = 't.is_open = 0';
+                $where[] = 't.exit_at >= ?';
+                $params[] = $bounds[0];
+                $where[] = 't.exit_at <= ?';
+                $params[] = $bounds[1];
+            }
         }
 
         return [$where, $params];

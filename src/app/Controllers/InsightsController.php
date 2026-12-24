@@ -72,10 +72,7 @@ class InsightsController
     private function dateParam(string $key): string
     {
         $raw = (string)($_GET[$key] ?? '');
-        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
-            return '';
-        }
-        return $raw;
+        return valid_ymd($raw) ? $raw : '';
     }
 
     /**

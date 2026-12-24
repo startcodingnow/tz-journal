@@ -277,10 +277,7 @@ class AccountController
     /** Valid Y-m-d calendar date? */
     private function validDate(string $raw): bool
     {
-        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m)) {
-            return false;
-        }
-        return checkdate((int)$m[2], (int)$m[3], (int)$m[1]);
+        return valid_ymd($raw);
     }
 
     /** Record a provider-level order (eval purchase, reset, add-on). */
@@ -380,8 +377,8 @@ class AccountController
             redirect('/accounts');
         }
 
-        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['from'] ?? '')) ? (string)$_GET['from'] : null;
-        $to = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['to'] ?? '')) ? (string)$_GET['to'] : null;
+        $from = valid_ymd((string)($_GET['from'] ?? '')) ? (string)$_GET['from'] : null;
+        $to = valid_ymd((string)($_GET['to'] ?? '')) ? (string)$_GET['to'] : null;
 
         $payouts = AccountTransfer::payoutsForProvider($userId, $provider, $from, $to);
         $orders = ProviderOrder::forProviderBetween($userId, $provider, $from, $to);

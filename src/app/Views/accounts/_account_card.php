@@ -1,5 +1,7 @@
 <?php
 /** Partial: one active account card — included inside the foreach in provider.php; expects $a, $twrByAccount, $transfers */
+$acctBaseFee = (float)config('fees.nt_commission_per_side', 0.39);
+$acctAllInFee = $acctBaseFee + 0.55;
 ?>
         <section class="card">
             <div class="card-head">
@@ -52,7 +54,7 @@
                         </select>
                     </label>
                     <label class="field">
-                        <span>Additional fee per side <?= info_tip('Fees your export does not carry, added per contract per fill at import. NinjaTrader Free plan micros: exchange + NFA $0.36 + clearing $0.19 = $0.55 per side — the broker-commission-only export plus this matches the all-in $0.94 per side.', 'below') ?></span>
+                        <span>Additional fee per side <?= info_tip('Fees your export does not carry, added per contract per fill at import. NinjaTrader Free plan micros: exchange + NFA $0.36 + clearing $0.19 = $0.55 per side — the broker-commission-only export plus this matches the typical all-in ' . fmt_money($acctAllInFee) . ' per side.', 'below') ?></span>
                         <input type="number" name="extra_fee_per_side" min="0" step="0.01"
                                value="<?= $a['extra_fee_per_side'] !== null ? e(rtrim(rtrim(sprintf('%.2F', (float)$a['extra_fee_per_side']), '0'), '.')) : '' ?>"
                                placeholder="e.g. 0.55">

@@ -288,6 +288,17 @@ input[type="date"]::-moz-calendar-picker-indicator:hover { opacity: 1; }
 .t-value { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .t-sub { color: var(--muted); font-size: 12px; }
 
+/* Trade list pagination */
+.pager {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 12px 16px; border-top: 1px solid var(--border);
+}
+.pager-info { color: var(--muted); font-size: 13px; }
+.pager-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pager-current { border-color: var(--accent); background: var(--accent-soft); color: var(--text); cursor: default; }
+.pager-disabled { opacity: .4; pointer-events: none; }
+.pager-gap { color: var(--muted); padding: 0 2px; }
+
 /* Open-position badge */
 .side-open { background: rgba(79, 140, 255, .14); color: var(--blue); }
 

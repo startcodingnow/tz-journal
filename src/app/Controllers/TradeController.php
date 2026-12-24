@@ -32,17 +32,45 @@ class TradeController
             'account_ids' => $accountSel,
             'instrument_id' => (int)($_GET['instrument_id'] ?? 0),
             'side' => in_array($_GET['side'] ?? '', ['long', 'short'], true) ? (string)$_GET['side'] : '',
-            'date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['date'] ?? '')) ? (string)$_GET['date'] : '',
+            'date' => valid_ymd((string)($_GET['date'] ?? '')) ? (string)$_GET['date'] : '',
         ];
 
+        $perPage = 100;
+        $totalCount = Trade::filteredCount($userId, $filters);
+        $totalPages = max(1, (int)ceil($totalCount / $perPage));
+        $page = (int)($_GET['page'] ?? 1);
+        $page = max(1, min($page, $totalPages));
+        $offset = ($page - 1) * $perPage;
+
+        // Query string for pagination links: only validated filters, so links are
+        // stable and never reflect arbitrary request parameters.
+        $pageQuery = [];
+        if ($accountSel) {
+            $pageQuery['accounts'] = $accountSel;
+        }
+        if ($filters['instrument_id'] > 0) {
+            $pageQuery['instrument_id'] = $filters['instrument_id'];
+        }
+        if ($filters['side'] !== '') {
+            $pageQuery['side'] = $filters['side'];
+        }
+        if ($filters['date'] !== '') {
+            $pageQuery['date'] = $filters['date'];
+        }
+
         view('trades/index', [
-            'trades' => Trade::filtered($userId, $filters, 200),
+            'trades' => Trade::filtered($userId, $filters, $perPage, $offset),
             'totals' => Trade::filteredTotals($userId, $filters),
             'filters' => $filters,
             'accountSel' => $accountSel,
             'accounts' => Account::forUser($userId),
             'instruments' => Instrument::all(),
             'dayNote' => $filters['date'] !== '' ? DayNote::find($userId, $filters['date']) : null,
+            'page' => $page,
+            'perPage' => $perPage,
+            'totalCount' => $totalCount,
+            'totalPages' => $totalPages,
+            'pageQuery' => $pageQuery,
         ]);
     }
 
@@ -451,10 +479,10 @@ class TradeController
     /** Interpret a New York date + time pair, return UTC "Y-m-d H:i:s". */
     private function toUtc(string $date, string $time): ?string
     {
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{1,2}:\d{2}$/', $time)) {
+        if (!valid_ymd($date) || !preg_match('/^\d{1,2}:\d{2}$/', $time)) {
             return null;
         }
-        $dt = \DateTimeImmutable::createFromFormat('Y-m-d G:i', $date . ' ' . $time, new \DateTimeZone('America/New_York'));
+        $dt = \DateTimeImmutable::createFromFormat('!Y-m-d G:i', $date . ' ' . $time, new \DateTimeZone('America/New_York'));
         $lastErrors = \DateTimeImmutable::getLastErrors();
         if ($dt === false || ($lastErrors && ($lastErrors['warning_count'] > 0 || $lastErrors['error_count'] > 0))) {
             return null;

@@ -30,9 +30,9 @@ if ($pkg['first_event_utc'] !== null && $pkg['last_event_utc'] !== null) {
         <span class="stat-sub">TradePnL from export</span>
     </div>
     <div class="stat-tile">
-        <span class="stat-label">Commission <?= info_tip('Total cost of this trade: per-side fee ($0.39 NT + $0.55 exchange/NFA/clearing = $0.94) × contracts × sides (entry + exit). Scales with quantity — 1 lot = $1.88, 2 lots = $3.76, etc. Auto-computed when the NT export writes TradeCommission = 0.') ?></span>
+        <span class="stat-label">Commission <?= info_tip('Total cost of this trade: per-side fee (' . fmt_money($feeBase) . ' NT base + ' . fmt_money($feeExtra) . ' account add-on = ' . fmt_money($feePerSide) . ') × contracts × sides (entry + exit). Scales with quantity — 1 lot = ' . fmt_money($feePerSide * 2) . ', 2 lots = ' . fmt_money($feePerSide * 4) . ', etc. Auto-computed when the NT export writes TradeCommission = 0.') ?></span>
         <span class="stat-value"><?= fmt_money($pkg['commission']) ?></span>
-        <span class="stat-sub">$0.94 per side per contract</span>
+        <span class="stat-sub"><?= e(fmt_money($feePerSide)) ?> per side per contract</span>
     </div>
     <div class="stat-tile">
         <span class="stat-label">Duration <?= info_tip('Time between the first entry event and the last exit event of this package.') ?></span>

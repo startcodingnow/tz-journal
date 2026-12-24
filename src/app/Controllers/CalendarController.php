@@ -167,7 +167,7 @@ class CalendarController
         verify_csrf();
 
         $date = (string)($_POST['date'] ?? '');
-        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+        if (!valid_ymd($date)) {
             flash('error', 'Invalid date for the day journal.');
             redirect('/calendar');
         }

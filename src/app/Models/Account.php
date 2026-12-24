@@ -92,7 +92,7 @@ class Account
             'SELECT a.provider,
                     COUNT(DISTINCT CASE WHEN a.is_active = 1 THEN a.id END) AS accounts,
                     COUNT(DISTINCT CASE WHEN a.is_active = 0 THEN a.id END) AS archived,
-                    COALESCE(SUM(CASE WHEN a.is_active = 1 THEN 1 ELSE 0 END), 0) AS trades,
+                    COUNT(CASE WHEN a.is_active = 1 THEN t.id END) AS trades,
                     COALESCE(SUM(CASE WHEN a.is_active = 1 THEN t.net_pnl END), 0) AS net_pnl
              FROM accounts a
              LEFT JOIN trades t ON t.account_id = a.id AND t.is_open = 0
