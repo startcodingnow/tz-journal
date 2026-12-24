@@ -10,7 +10,8 @@ namespace App\Services;
  *   Instrument;Action;Quantity;Price;Time;ID;E/X;Position;Order ID;Name;Commission;Rate;Account;Connection
  *
  * Pipeline:
- *   parse rows -> dedup (in-file + DB, keyed by broker execution ID per account) ->
+ *   parse rows -> dedup (in-file + DB by execution ID, then cross-format
+ *   fingerprint vs existing executions + manual trades) ->
  *   auto-create unknown accounts -> position-pair fills into round-turn trades per
  *   (account, instrument) -> compute P&L from instrument specs.
  *
@@ -202,6 +203,16 @@ class NinjaTraderImporter
                 ));
                 $summary['rows_duplicate'] += count($execs) - count($fresh);
 
+                if (!$fresh) {
+                    continue;
+                }
+
+                // Cross-format dedup: the same fill may already be stored from
+                // a web Orders export (a different ID space) or was entered
+                // manually before the grid export was imported.
+                $fingerprint = FillFingerprint::filterKnown($this->db, (int)$account['id'], $fresh);
+                $summary['rows_duplicate'] += $fingerprint['dups'];
+                $fresh = $fingerprint['kept'];
                 if (!$fresh) {
                     continue;
                 }

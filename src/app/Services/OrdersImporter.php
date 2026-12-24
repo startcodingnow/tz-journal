@@ -585,63 +585,13 @@ class OrdersImporter
      */
     private function filterKnownFingerprints(int $accountId, array $fresh, array &$summary): array
     {
-        if (!$fresh) {
-            return $fresh;
-        }
-
-        $minTs = PHP_INT_MAX;
-        $maxTs = 0;
-        foreach ($fresh as $e) {
-            $ts = strtotime((string)$e['executed_at']);
-            $minTs = min($minTs, $ts);
-            $maxTs = max($maxTs, $ts);
-        }
-
-        // Exact fingerprints of already-stored executions.
-        $known = [];
-        $stmt = $this->db->prepare(
-            'SELECT instrument_id, side, quantity, price, executed_at FROM executions
-             WHERE account_id = ? AND executed_at BETWEEN ? AND ?'
-        );
-        $stmt->execute([
-            $accountId,
-            gmdate('Y-m-d H:i:s', $minTs - 60),
-            gmdate('Y-m-d H:i:s', $maxTs + 60),
-        ]);
-        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-            $known[$this->fp((int)$r['instrument_id'], (string)$r['side'], (int)$r['quantity'], (float)$r['price'], (string)$r['executed_at'])] = true;
-        }
-
-        // Manually entered trades: entry/exit fingerprints with tolerance.
-        $stmt = $this->db->prepare(
-            "SELECT instrument_id, side, quantity, entry_price, exit_price, entry_at, exit_at
-             FROM trades
-             WHERE account_id = ? AND is_open = 0 AND created_from = 'manual'
-               AND exit_at BETWEEN ? AND ?"
-        );
-        $stmt->execute([
-            $accountId,
-            gmdate('Y-m-d H:i:s', $minTs - 180),
-            gmdate('Y-m-d H:i:s', $maxTs + 180),
-        ]);
-        $manual = [];
-        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $m) {
-            $entrySide = $m['side'] === 'long' ? 'buy' : 'sell';
-            $exitSide = $m['side'] === 'long' ? 'sell' : 'buy';
-            $manual[] = [(int)$m['instrument_id'], (int)$m['quantity'], $entrySide, (float)$m['entry_price'], strtotime((string)$m['entry_at'])];
-            $manual[] = [(int)$m['instrument_id'], (int)$m['quantity'], $exitSide, (float)$m['exit_price'], strtotime((string)$m['exit_at'])];
-        }
-
-        $out = self::filterFingerprintCore($fresh, $known, $manual);
+        $out = FillFingerprint::filterKnown($this->db, $accountId, $fresh);
         $summary['rows_duplicate'] += $out['dups'];
         return $out['kept'];
     }
 
     /**
-     * Pure matching core: drop fills whose exact fingerprint (instrument,
-     * side, qty, price at the same UTC second) is already known, or that
-     * match a manually entered trade's entry/exit within two minutes and
-     * one tick. Returns the kept fills plus the duplicate count.
+     * Pure matching core (kept as a thin alias for contract tests).
      *
      * @param array<int, array<string, mixed>> $fresh
      * @param array<string, true> $known
@@ -650,39 +600,12 @@ class OrdersImporter
      */
     public static function filterFingerprintCore(array $fresh, array $known, array $manual): array
     {
-        $kept = [];
-        $dups = 0;
-        foreach ($fresh as $e) {
-            $fillSide = $e['dir'] === 1 ? 'buy' : 'sell';
-            $fp = self::fp((int)$e['instrument_id'], $fillSide, (int)$e['qty'], (float)$e['price'], (string)$e['executed_at']);
-            if (isset($known[$fp])) {
-                $dups++;
-                continue;
-            }
-            $eTs = strtotime((string)$e['executed_at']);
-            $dup = false;
-            foreach ($manual as [$mIid, $mQty, $mSide, $mPrice, $mTs]) {
-                if ($mIid === (int)$e['instrument_id']
-                    && $mQty === (int)$e['qty']
-                    && $mSide === $fillSide
-                    && abs((float)$e['price'] - $mPrice) <= \App\Constants::FILL_TICK_SLACK
-                    && abs($eTs - $mTs) <= \App\Constants::MANUAL_MATCH_SECONDS) {
-                    $dup = true;
-                    break;
-                }
-            }
-            if ($dup) {
-                $dups++;
-                continue;
-            }
-            $kept[] = $e;
-        }
-        return ['kept' => $kept, 'dups' => $dups];
+        return FillFingerprint::filterCore($fresh, $known, $manual);
     }
 
     public static function fp(int $instrumentId, string $side, int $qty, float $price, string $utc): string
     {
-        return $instrumentId . '|' . $side . '|' . $qty . '|' . sprintf('%.2f', $price) . '|' . $utc;
+        return FillFingerprint::fp($instrumentId, $side, $qty, $price, $utc);
     }
 
     /**

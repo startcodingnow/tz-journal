@@ -16,7 +16,7 @@ upload it to any PHP host and it runs.
 | **Charts** | Every trade on candles (TradingView Lightweight Charts, vendored): entry/exit markers, price lines, volume histogram and VWAP overlays, **ET Day** + **CME Session** (18:00→17:00 ET) + week/month/3-months/all-data context, empty-range notices, fullscreen |
 | **Prop-firm tracking** | Payouts ledger with paid/pending/denied lifecycle, provider-level costs (evals, resets), per-firm net position, **CSV tax export** (semicolon + German amounts by default) |
 | **Accounts** | Multi-broker, grouped by provider; starting balances, deposits/withdrawals, per-account fees and limits; one-click archive for dead accounts |
-| **Imports** | Four NinjaTrader formats, one drop zone, auto-detected: executions grid, web-app Orders report, trade packages, and 1-minute bar history — all with **stacked dedup** (re-drops are always free) and **self-aligning clocks** |
+| **Imports** | Four NinjaTrader formats, one drop zone, auto-detected: executions grid, web-app Orders report, trade packages, and 1-minute bar history — all with **stacked dedup** across IDs, formats and manual entries (re-drops are always free) and **self-aligning clocks** |
 | **Admin** | Members overview/reset/deactivate, database usage stats, and **Instruments** management (add/edit/deactivate contract specs with validation) |
 | **Export** | Full per-user JSON journal backup (accounts, trades, fills, tags, notes, orders, packages) and all-trades CSV with formula-prefix protection |
 | **Multi-user** | Admin + isolated members; brute-force lockout, password policy, forced first-login change; per-user data wipe |
@@ -64,7 +64,7 @@ storage/        screenshots, outside the web root (create next to src/)
 ## Testing & quality
 
 ```bash
-docker exec tz-web php /var/www/html/tests/run.php   # 50 contract tests, no DB needed
+docker exec tz-web php /var/www/html/tests/run.php   # 52 contract tests, no DB needed
 ```
 
 TWR, market-bar aggregation, clock alignment and fingerprint dedup are covered

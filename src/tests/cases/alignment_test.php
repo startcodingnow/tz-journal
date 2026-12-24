@@ -7,6 +7,7 @@ declare(strict_types=1);
  * exporter clocks and cross-format duplicates.
  */
 
+use App\Services\FillFingerprint;
 use App\Services\OrdersImporter;
 use App\Services\TradePackageImporter;
 
@@ -115,6 +116,32 @@ test('fingerprint: beyond the tolerance window the fill is kept', function () {
     $wrongInstrument = [[2, 1, 'buy', 100.0, strtotime('2026-12-10 15:14:13')]];
     $r = OrdersImporter::filterFingerprintCore([$f], [], $wrongInstrument);
     expect_eq(count($r['kept']), 1, 'kept: wrong instrument');
+});
+
+test('fingerprint: execution-grid sell fill shape matches shared core', function () {
+    // Grid fills carry dir/qty keys (not order-report keys); the shared
+    // FillFingerprint core must match them against stored executions and
+    // manual trade entry/exit sides.
+    $grid = ['instrument_id' => 1, 'dir' => -1, 'qty' => 1, 'price' => 99.5, 'executed_at' => '2026-12-10 15:14:40'];
+    $known = [FillFingerprint::fp(1, 'sell', 1, 99.5, '2026-12-10 15:14:40') => true];
+    $r = FillFingerprint::filterCore([$grid], $known, []);
+    expect_eq(count($r['kept']), 0, 'grid sell fill dropped by exact fingerprint');
+    expect_eq($r['dups'], 1, 'counted');
+
+    // Manual short trade: entry= sell, exit= buy.
+    $manual = [[1, 1, 'sell', 99.5, strtotime('2026-12-10 15:14:13')]];
+    $r = FillFingerprint::filterCore([$grid], [], $manual);
+    expect_eq(count($r['kept']), 0, 'grid sell fill dropped by manual short entry');
+    expect_eq($r['dups'], 1, 'counted');
+});
+
+test('fingerprint: orders importer aliases share the same implementation', function () {
+    $f = fill(1, 100.0, '2026-12-10 15:14:40');
+    $known = [FillFingerprint::fp(1, 'buy', 1, 100.0, '2026-12-10 15:14:40') => true];
+    expect_eq(OrdersImporter::fp(1, 'buy', 1, 100.0, '2026-12-10 15:14:40'), FillFingerprint::fp(1, 'buy', 1, 100.0, '2026-12-10 15:14:40'), 'same fp');
+    $a = OrdersImporter::filterFingerprintCore([$f], $known, []);
+    $b = FillFingerprint::filterCore([$f], $known, []);
+    expect_eq($a, $b, 'same core result');
 });
 
 test('fingerprint: unknown fill passes through untouched', function () {

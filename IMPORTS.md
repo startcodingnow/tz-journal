@@ -31,10 +31,10 @@ MNQ DEC26,2026-12-10 09:30:00,2026-12-10 14:30:00,26650.25,26675.5,26640,26660.7
   $0.39 NT + the account's additional fee ($0.55 for the live account =
   $0.94 per side per contract).
 - **Dedup** — the layers stack:
-  - grid: by NT execution ID
-  - orders: by order ID **plus fill fingerprints** vs grid executions and
-    manually entered trades (same instrument/side/qty/price at the same
-    UTC second; manual entries match within 2 minutes and one tick)
+  - grid and orders: by broker ID (NT execution ID / Order ID) **plus shared
+    fill fingerprints** vs existing executions from other formats and manually
+    entered trades (same instrument/side/qty/price at the same UTC second;
+    manual entries match within 2 minutes and one tick)
   - packages: by TradeId + timestamp
   - bars: by instrument + timestamp (upsert)
 - **Clock self-alignment**: packages are fingerprint-matched against the
