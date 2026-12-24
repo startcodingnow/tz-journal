@@ -7,6 +7,7 @@ require __DIR__ . '/../layout/header.php';
     <div class="month-head">
         <h1>Members</h1>
         <a class="btn btn-sm" href="<?= url('/admin/database') ?>">Database <?= info_tip('Storage usage: table sizes, exact row counts, market-bar coverage, per-user data footprint, imports, disk uploads.') ?></a>
+        <a class="btn btn-sm" href="<?= url('/admin/instruments') ?>">Instruments</a>
     </div>
     <a class="btn btn-sm btn-primary" href="<?= url('/admin/users/new') ?>">+ Add member</a>
 </div>

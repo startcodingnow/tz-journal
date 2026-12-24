@@ -22,14 +22,51 @@ class DashboardController
         // archived accounts. Unchecking includes them everywhere on this page.
         $activeOnly = (string)($_GET['active'] ?? '1') !== '0';
 
-        // Optional ET date range (realized / exit dates). Empty = all-time.
-        $from = (string)($_GET['from'] ?? '');
-        $to = (string)($_GET['to'] ?? '');
-        $from = valid_ymd($from) ? $from : '';
-        $to = valid_ymd($to) ? $to : '';
-
+        // Optional ET date range (realized / exit dates), quick presets and
+        // session memory. Empty = all-time.
         $et = new \DateTimeZone('America/New_York');
         $utc = new \DateTimeZone('UTC');
+        $todayEt = (new \DateTimeImmutable('now', $et))->format('Y-m-d');
+        $presetLabels = ['today' => 'Today', '7d' => '7D', '30d' => '30D', 'mtd' => 'MTD', 'ytd' => 'YTD', 'all' => 'All'];
+        $presetParam = (string)($_GET['preset'] ?? '');
+        $explicitDates = isset($_GET['from']) || isset($_GET['to']);
+        $remembered = isset($_SESSION['dashboard_filter']) && is_array($_SESSION['dashboard_filter'])
+            ? $_SESSION['dashboard_filter']
+            : null;
+        $from = '';
+        $to = '';
+        $activePreset = 'all';
+        if ($presetParam !== '' && isset($presetLabels[$presetParam])) {
+            $activePreset = $presetParam;
+            $bounds = dashboard_preset_bounds($presetParam, $todayEt);
+            if ($bounds !== null) {
+                [$from, $to] = $bounds;
+            }
+            $_SESSION['dashboard_filter'] = ['preset' => $presetParam, 'from' => $from, 'to' => $to];
+        } elseif ($explicitDates) {
+            $from = valid_ymd((string)($_GET['from'] ?? '')) ? (string)$_GET['from'] : '';
+            $to = valid_ymd((string)($_GET['to'] ?? '')) ? (string)$_GET['to'] : '';
+            if ($from !== '' && $to !== '' && strcmp($from, $to) > 0) {
+                [$from, $to] = [$to, $from];
+                flash('error', 'The start date was after the end date — the range was swapped.');
+            }
+            $activePreset = ($from === '' && $to === '') ? 'all' : 'custom';
+            $_SESSION['dashboard_filter'] = ['preset' => 'custom', 'from' => $from, 'to' => $to];
+        } elseif ($remembered !== null) {
+            $savedPreset = (string)($remembered['preset'] ?? 'all');
+            if ($savedPreset !== 'custom' && isset($presetLabels[$savedPreset])) {
+                $activePreset = $savedPreset;
+                $bounds = dashboard_preset_bounds($savedPreset, $todayEt);
+                if ($bounds !== null) {
+                    [$from, $to] = $bounds;
+                }
+            } else {
+                $from = valid_ymd((string)($remembered['from'] ?? '')) ? (string)$remembered['from'] : '';
+                $to = valid_ymd((string)($remembered['to'] ?? '')) ? (string)$remembered['to'] : '';
+                $activePreset = ($from === '' && $to === '') ? 'all' : 'custom';
+            }
+        }
+
         $startUtc = null;
         $endUtc = null;
         if ($from !== '') {
@@ -47,7 +84,6 @@ class DashboardController
         $closed = Trade::closedForCharts($userId, $accountSel, $startUtc, $endUtc, $activeOnly);
 
         // Aggregate by ET day (realized), ET weekday/hour (by entry time).
-        $et = new \DateTimeZone('America/New_York');
         $byDay = [];
         $byWeekday = array_fill(0, 7, 0.0);
         $byHour = array_fill(0, 24, 0.0);
@@ -145,7 +181,6 @@ class DashboardController
         ];
 
         // Today and month-to-date windows in ET (reused by the prop limits).
-        $utc = new \DateTimeZone('UTC');
         $etNow = new \DateTimeImmutable('now', $et);
         $todayStartUtc = (new \DateTimeImmutable($etNow->format('Y-m-d') . ' 00:00:00', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
         $todayEndUtc = (new \DateTimeImmutable($etNow->format('Y-m-d') . ' 23:59:59', $et))->setTimezone($utc)->format('Y-m-d H:i:s');
@@ -248,6 +283,8 @@ class DashboardController
             'twr' => $twrResult,
             'from' => $from,
             'to' => $to,
+            'activePreset' => $activePreset,
+            'presetLabels' => $presetLabels,
         ]);
     }
 }

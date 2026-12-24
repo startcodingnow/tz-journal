@@ -22,17 +22,45 @@ class TradeController
         $user = require_login();
         $userId = (int)$user['id'];
 
-        // Multi-account selection (checkboxes in the filter bar; none = all).
+        // Multi-account selection (dropdown in the filter bar; none = all).
         // A calendar day drill-down arrives as accounts[] alongside the date.
         $allowedIds = array_map(static fn ($a): int => (int)$a['id'], Account::forUser($userId));
         $accountSel = account_selection($allowedIds);
+
+        $fromRaw = valid_ymd((string)($_GET['from'] ?? '')) ? (string)$_GET['from'] : '';
+        $toRaw = valid_ymd((string)($_GET['to'] ?? '')) ? (string)$_GET['to'] : '';
+        $legacyDate = valid_ymd((string)($_GET['date'] ?? '')) ? (string)$_GET['date'] : '';
+        $from = $fromRaw !== '' ? $fromRaw : $legacyDate;
+        $to = $toRaw !== '' ? $toRaw : $legacyDate;
+        if ($from !== '' && $to !== '' && strcmp($from, $to) > 0) {
+            [$from, $to] = [$to, $from];
+            flash('error', 'The start date was after the end date — the range was swapped.');
+        }
+
+        $tags = Tag::allForUser($userId);
+        $tagIds = array_map(static fn ($t): int => (int)$t['id'], $tags);
+        $tagId = (int)($_GET['tag_id'] ?? 0);
+        if (!in_array($tagId, $tagIds, true)) {
+            $tagId = 0;
+        }
+
+        $allowedSorts = ['closed', 'symbol', 'side', 'qty', 'entry', 'exit', 'points', 'gross', 'commission', 'net', 'account'];
+        $sort = (string)($_GET['sort'] ?? 'closed');
+        if (!in_array($sort, $allowedSorts, true)) {
+            $sort = 'closed';
+        }
+        $dir = strtolower((string)($_GET['dir'] ?? 'desc')) === 'asc' ? 'asc' : 'desc';
+        $q = mb_substr(trim((string)($_GET['q'] ?? '')), 0, 100);
 
         $filters = [
             'account_id' => 0,
             'account_ids' => $accountSel,
             'instrument_id' => (int)($_GET['instrument_id'] ?? 0),
             'side' => in_array($_GET['side'] ?? '', ['long', 'short'], true) ? (string)$_GET['side'] : '',
-            'date' => valid_ymd((string)($_GET['date'] ?? '')) ? (string)$_GET['date'] : '',
+            'tag_id' => $tagId,
+            'q' => $q,
+            'from' => $from,
+            'to' => $to,
         ];
 
         $perPage = 100;
@@ -42,11 +70,14 @@ class TradeController
         $page = max(1, min($page, $totalPages));
         $offset = ($page - 1) * $perPage;
 
-        // Query string for pagination links: only validated filters, so links are
-        // stable and never reflect arbitrary request parameters.
+        // Query string for pagination/sort/bulk-return links: only validated
+        // filters, so links are stable and never reflect arbitrary parameters.
         $pageQuery = [];
         if ($accountSel) {
             $pageQuery['accounts'] = $accountSel;
+        }
+        if ($q !== '') {
+            $pageQuery['q'] = $q;
         }
         if ($filters['instrument_id'] > 0) {
             $pageQuery['instrument_id'] = $filters['instrument_id'];
@@ -54,24 +85,84 @@ class TradeController
         if ($filters['side'] !== '') {
             $pageQuery['side'] = $filters['side'];
         }
-        if ($filters['date'] !== '') {
-            $pageQuery['date'] = $filters['date'];
+        if ($tagId > 0) {
+            $pageQuery['tag_id'] = $tagId;
+        }
+        if ($from !== '') {
+            $pageQuery['from'] = $from;
+        }
+        if ($to !== '') {
+            $pageQuery['to'] = $to;
+        }
+        if ($sort !== 'closed') {
+            $pageQuery['sort'] = $sort;
+        }
+        if ($dir !== 'desc' || $sort !== 'closed') {
+            $pageQuery['dir'] = $dir;
         }
 
+        $singleDate = ($from !== '' && $from === $to) ? $from : '';
+        $returnQuery = $pageQuery;
+        if ($page > 1) {
+            $returnQuery['page'] = $page;
+        }
+        $returnTo = '/trades' . ($returnQuery ? '?' . http_build_query($returnQuery) : '');
+
         view('trades/index', [
-            'trades' => Trade::filtered($userId, $filters, $perPage, $offset),
+            'trades' => Trade::filtered($userId, $filters, $perPage, $offset, $sort, $dir),
             'totals' => Trade::filteredTotals($userId, $filters),
             'filters' => $filters,
             'accountSel' => $accountSel,
             'accounts' => Account::forUser($userId),
             'instruments' => Instrument::all(),
-            'dayNote' => $filters['date'] !== '' ? DayNote::find($userId, $filters['date']) : null,
+            'tags' => $tags,
+            'singleDate' => $singleDate,
+            'dayNote' => $singleDate !== '' ? DayNote::find($userId, $singleDate) : null,
             'page' => $page,
             'perPage' => $perPage,
             'totalCount' => $totalCount,
             'totalPages' => $totalPages,
             'pageQuery' => $pageQuery,
+            'sort' => $sort,
+            'dir' => $dir,
+            'returnTo' => $returnTo,
         ]);
+    }
+
+    /** Bulk add/remove one existing tag on selected trades. */
+    public function bulkTag(): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $return = (string)($_POST['return'] ?? '/trades');
+        if (!preg_match('#^/trades(?:\?[^\r\n]*)?$#', $return)) {
+            $return = '/trades';
+        }
+
+        $ids = array_map('intval', (array)($_POST['trade_ids'] ?? []));
+        $ids = array_values(array_unique(array_filter($ids, static fn (int $v): bool => $v > 0)));
+        $tagId = (int)($_POST['tag_id'] ?? 0);
+        $action = (string)($_POST['action'] ?? 'add');
+        $tag = $tagId > 0 ? Tag::findForUser($userId, $tagId) : null;
+
+        if (!$tag || !in_array($action, ['add', 'remove'], true)) {
+            flash('error', 'Choose one of your existing tags and a valid action.');
+            redirect($return);
+        }
+        if (!$ids) {
+            flash('error', 'Select at least one trade first.');
+            redirect($return);
+        }
+
+        $changed = Tag::bulkApply($userId, $ids, $tagId, $action === 'add');
+        $dirWord = $action === 'add' ? 'added to' : 'removed from';
+        $msg = $changed === 0
+            ? 'No links changed — the selected trades already matched that tag action.'
+            : $tag['name'] . ' ' . $dirWord . ' ' . $changed . ' trade' . ($changed === 1 ? '' : 's') . '.';
+        flash('success', $msg);
+        redirect($return);
     }
 
     /* ------------------------------------------------------------------
@@ -86,7 +177,7 @@ class TradeController
         view('trades/form', [
             'trade' => null,
             'accounts' => Account::forUser($userId),
-            'instruments' => Instrument::all(),
+            'instruments' => Instrument::forForm(),
             'old' => $this->defaultOld(),
             'errors' => [],
             'tagSuggestions' => Tag::namesForUser($userId),
@@ -106,7 +197,7 @@ class TradeController
             view('trades/form', [
                 'trade' => null,
                 'accounts' => Account::forUser($userId),
-                'instruments' => Instrument::all(),
+                'instruments' => Instrument::forForm((int)$in['instrument_id']),
                 'old' => $in,
                 'errors' => $errors,
                 'tagSuggestions' => Tag::namesForUser($userId),
@@ -139,7 +230,7 @@ class TradeController
         view('trades/form', [
             'trade' => $trade,
             'accounts' => Account::forUser($userId),
-            'instruments' => Instrument::all(),
+            'instruments' => Instrument::forForm((int)$trade['instrument_id']),
             'old' => $this->oldFromTrade($trade, $tagNames),
             'errors' => [],
             'tagSuggestions' => Tag::namesForUser($userId),
@@ -172,7 +263,7 @@ class TradeController
             view('trades/form', [
                 'trade' => $trade,
                 'accounts' => Account::forUser($userId),
-                'instruments' => Instrument::all(),
+                'instruments' => Instrument::forForm((int)$trade['instrument_id']),
                 'old' => $in,
                 'errors' => $errors,
                 'tagSuggestions' => Tag::namesForUser($userId),

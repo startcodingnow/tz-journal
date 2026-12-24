@@ -9,6 +9,15 @@ require __DIR__ . '/../layout/header.php';
         <div class="acct-dd-holder" style="margin-bottom: 0;">
             <?php require __DIR__ . '/../partials/account_filter.php'; ?>
         </div>
+        <div class="field quick-ranges" style="margin-bottom: 0;">
+            <span>Quick range (ET realized)</span>
+            <div class="quick-range-btns">
+                <?php foreach (($presetLabels ?? []) as $key => $label): ?>
+                    <button type="submit" name="preset" value="<?= e($key) ?>"
+                            class="btn btn-sm<?= ($activePreset ?? '') === $key ? ' btn-primary' : '' ?>"><?= e($label) ?></button>
+                <?php endforeach; ?>
+            </div>
+        </div>
         <label class="field" style="margin-bottom: 0; min-width: 130px;">
             <span>From (ET)</span>
             <input type="date" name="from" value="<?= e($from) ?>">
@@ -27,7 +36,7 @@ require __DIR__ . '/../layout/header.php';
         </label>
         <button type="submit" class="btn btn-primary" style="height: 37px;">Apply</button>
         <?php if ($from !== '' || $to !== '' || !$activeOnly || $accountSel): ?>
-            <a class="btn" href="<?= url('/?accounts[]=0') ?>" style="height: 37px;">Clear</a>
+            <a class="btn" href="<?= url('/?accounts[]=0&preset=all') ?>" style="height: 37px;">Clear</a>
         <?php endif; ?>
     </form>
 </div>
@@ -36,7 +45,7 @@ require __DIR__ . '/../layout/header.php';
 <div class="notice">
     Filtered: <?= $from !== '' ? 'from <strong>' . e($from) . '</strong>' : '' ?>
     <?= $to !== '' ? ' to <strong>' . e($to) . '</strong>' : '' ?> (ET realized) &mdash;
-    <a href="<?= url('/') ?>">show all trades</a>
+    <a href="<?= url('/?preset=all') ?>">show all trades</a>
 </div>
 <?php endif; ?>
 

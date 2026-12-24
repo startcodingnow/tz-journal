@@ -100,19 +100,26 @@ class Trade
      * @param array<string, mixed> $filters
      * @return array<int, array<string, mixed>>
      */
-    public static function filtered(int $userId, array $filters, int $limit = 100, int $offset = 0): array
-    {
+    public static function filtered(
+        int $userId,
+        array $filters,
+        int $limit = 100,
+        int $offset = 0,
+        string $sort = 'closed',
+        string $dir = 'desc'
+    ): array {
         [$where, $params] = self::filterWhere($userId, $filters);
         $limit = max(1, min(500, $limit));
         $offset = max(0, $offset);
+        $order = self::orderBySql($sort, $dir);
 
         $stmt = db()->prepare(
-            'SELECT t.*, i.symbol, a.name AS account_name
+            'SELECT t.*, i.symbol, a.name AS account_name, a.provider
              FROM trades t
              JOIN instruments i ON i.id = t.instrument_id
              JOIN accounts a ON a.id = t.account_id
              WHERE ' . implode(' AND ', $where) . '
-             ORDER BY COALESCE(t.exit_at, t.entry_at) DESC, t.id DESC
+             ORDER BY ' . $order . '
              LIMIT ' . $limit . ' OFFSET ' . $offset
         );
         $stmt->execute($params);
@@ -128,10 +135,41 @@ class Trade
     {
         [$where, $params] = self::filterWhere($userId, $filters);
         $stmt = db()->prepare(
-            'SELECT COUNT(*) FROM trades t WHERE ' . implode(' AND ', $where)
+            'SELECT COUNT(*)
+             FROM trades t
+             JOIN instruments i ON i.id = t.instrument_id
+             JOIN accounts a ON a.id = t.account_id
+             WHERE ' . implode(' AND ', $where)
         );
         $stmt->execute($params);
         return (int)$stmt->fetchColumn();
+    }
+
+    /** Whitelisted ORDER BY clause for the trades table. */
+    private static function orderBySql(string $sort, string $dir): string
+    {
+        $columns = [
+            'closed' => 'COALESCE(t.exit_at, t.entry_at)',
+            'symbol' => 'i.symbol',
+            'side' => 't.side',
+            'qty' => 't.quantity',
+            'entry' => 't.entry_price',
+            'exit' => 't.exit_price',
+            'points' => 't.points',
+            'gross' => 't.gross_pnl',
+            'commission' => 't.commission',
+            'net' => 't.net_pnl',
+            'account' => 'a.name',
+        ];
+        $col = $columns[$sort] ?? $columns['closed'];
+        $direction = strtolower($dir) === 'asc' ? 'ASC' : 'DESC';
+        return $col . ' ' . $direction . ', t.id ' . $direction;
+    }
+
+    private static function likePattern(string $q): string
+    {
+        $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q);
+        return '%' . $escaped . '%';
     }
 
     /**
@@ -147,12 +185,14 @@ class Trade
         $stmt = db()->prepare(
             'SELECT
                 COUNT(*) AS trades,
-                COALESCE(SUM(net_pnl), 0) AS net_pnl,
-                COALESCE(SUM(gross_pnl), 0) AS gross_pnl,
-                COALESCE(SUM(commission), 0) AS commission,
-                COALESCE(SUM(CASE WHEN net_pnl > 0 THEN 1 ELSE 0 END), 0) AS wins,
-                COALESCE(SUM(CASE WHEN net_pnl < 0 THEN 1 ELSE 0 END), 0) AS losses
+                COALESCE(SUM(t.net_pnl), 0) AS net_pnl,
+                COALESCE(SUM(t.gross_pnl), 0) AS gross_pnl,
+                COALESCE(SUM(t.commission), 0) AS commission,
+                COALESCE(SUM(CASE WHEN t.net_pnl > 0 THEN 1 ELSE 0 END), 0) AS wins,
+                COALESCE(SUM(CASE WHEN t.net_pnl < 0 THEN 1 ELSE 0 END), 0) AS losses
              FROM trades t
+             JOIN instruments i ON i.id = t.instrument_id
+             JOIN accounts a ON a.id = t.account_id
              WHERE ' . implode(' AND ', $where) . ' AND t.is_open = 0'
         );
         $stmt->execute($params);
@@ -194,15 +234,51 @@ class Trade
             $where[] = 't.side = ?';
             $params[] = (string)$filters['side'];
         }
-        if (!empty($filters['date']) && is_string($filters['date']) && valid_ymd($filters['date'])) {
-            // Filter by the New York calendar day of the trade's exit.
-            $bounds = et_day_bounds_utc($filters['date']);
-            if ($bounds !== null) {
-                $where[] = 't.is_open = 0';
-                $where[] = 't.exit_at >= ?';
-                $params[] = $bounds[0];
-                $where[] = 't.exit_at <= ?';
-                $params[] = $bounds[1];
+        if (!empty($filters['tag_id']) && (int)$filters['tag_id'] > 0) {
+            $where[] = 'EXISTS (SELECT 1 FROM trade_tags ftt WHERE ftt.trade_id = t.id AND ftt.tag_id = ?)';
+            $params[] = (int)$filters['tag_id'];
+        }
+        $q = trim((string)($filters['q'] ?? ''));
+        if ($q !== '') {
+            $q = mb_substr($q, 0, 100);
+            $like = self::likePattern($q);
+            $where[] = "(t.raw_symbol LIKE ? ESCAPE '!'
+                         OR i.symbol LIKE ? ESCAPE '!'
+                         OR a.name LIKE ? ESCAPE '!'
+                         OR a.provider LIKE ? ESCAPE '!'
+                         OR t.notes LIKE ? ESCAPE '!'
+                         OR EXISTS (
+                             SELECT 1 FROM trade_tags xtt
+                             JOIN tags xt ON xt.id = xtt.tag_id
+                             WHERE xtt.trade_id = t.id AND xt.name LIKE ? ESCAPE '!'
+                         ))";
+            $params = array_merge($params, [$like, $like, $like, $like, $like, $like]);
+            if (ctype_digit($q)) {
+                $where[count($where) - 1] = '(' . $where[count($where) - 1] . ' OR t.id = ?)';
+                $params[] = (int)$q;
+            }
+        }
+        $from = is_string($filters['from'] ?? null) && valid_ymd($filters['from']) ? $filters['from'] : '';
+        $to = is_string($filters['to'] ?? null) && valid_ymd($filters['to']) ? $filters['to'] : '';
+        if ($from === '' && $to === '' && !empty($filters['date']) && is_string($filters['date']) && valid_ymd($filters['date'])) {
+            $from = $to = $filters['date'];
+        }
+        if ($from !== '' || $to !== '') {
+            // Filter closed trades by the New York calendar day of the exit.
+            $where[] = 't.is_open = 0';
+            if ($from !== '') {
+                $bounds = et_day_bounds_utc($from);
+                if ($bounds !== null) {
+                    $where[] = 't.exit_at >= ?';
+                    $params[] = $bounds[0];
+                }
+            }
+            if ($to !== '') {
+                $bounds = et_day_bounds_utc($to);
+                if ($bounds !== null) {
+                    $where[] = 't.exit_at <= ?';
+                    $params[] = $bounds[1];
+                }
             }
         }
 

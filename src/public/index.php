@@ -28,6 +28,7 @@ $router->get('/charts/{id}', ['App\Controllers\ChartController', 'show']);
 $router->get('/trades', ['App\Controllers\TradeController', 'index']);
 $router->get('/trades/new', ['App\Controllers\TradeController', 'create']);
 $router->post('/trades', ['App\Controllers\TradeController', 'store']);
+$router->post('/trades/bulk-tag', ['App\Controllers\TradeController', 'bulkTag']);
 $router->get('/trades/{id}', ['App\Controllers\TradeController', 'show']);
 $router->get('/trades/{id}/edit', ['App\Controllers\TradeController', 'edit']);
 $router->post('/trades/{id}', ['App\Controllers\TradeController', 'update']);
@@ -53,9 +54,19 @@ $router->post('/accounts/orders/{id}/delete', ['App\Controllers\AccountControlle
 $router->get('/accounts/{provider}/export', ['App\Controllers\AccountController', 'exportProvider']);
 $router->post('/accounts/{id}/transfers/{tid}/delete', ['App\Controllers\AccountController', 'deleteTransfer']);
 
+// Export
+$router->get('/export', ['App\Controllers\ExportController', 'index']);
+$router->get('/export/journal', ['App\Controllers\ExportController', 'journal']);
+$router->get('/export/trades.csv', ['App\Controllers\ExportController', 'tradesCsv']);
+
 // Admin
 $router->get('/admin', ['App\Controllers\AdminController', 'index']);
 $router->get('/admin/database', ['App\Controllers\AdminController', 'database']);
+$router->get('/admin/instruments', ['App\Controllers\AdminController', 'instruments']);
+$router->post('/admin/instruments', ['App\Controllers\AdminController', 'storeInstrument']);
+$router->get('/admin/instruments/{id}', ['App\Controllers\AdminController', 'editInstrument']);
+$router->post('/admin/instruments/{id}', ['App\Controllers\AdminController', 'updateInstrument']);
+$router->post('/admin/instruments/{id}/toggle', ['App\Controllers\AdminController', 'toggleInstrument']);
 $router->get('/admin/users/new', ['App\Controllers\AdminController', 'createUserForm']);
 $router->post('/admin/users', ['App\Controllers\AdminController', 'createUser']);
 $router->get('/admin/user/{id}', ['App\Controllers\AdminController', 'userDetail']);

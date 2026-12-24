@@ -65,12 +65,13 @@ if ($pkg['first_event_utc'] !== null && $pkg['last_event_utc'] !== null) {
         </span>
     </div>
     <div class="chart-panel" id="chartPanelWrap"><div id="pkgChart"></div></div>
+    <div id="chartNotice" class="chart-notice" hidden></div>
     <div class="card-body muted small" style="padding: 6px 14px 10px;">
         Mouse wheel: zoom &middot; drag chart: pan &middot; drag the price axis: vertical scale &middot;
         Expand: fullscreen, Esc to leave. The default view is your NinjaTrader export&rsquo;s
         PRE/POST window around the trade.
         <?php if (!empty($market['has'])): ?>
-            The <strong>Session / Week / Month / All data</strong> buttons extend the chart from
+            The <strong>ET Day / CME Session / Week / Month / 3 Months / All data</strong> buttons extend the chart from
             your imported session-bar history &mdash; coarser resolutions load automatically for wide ranges.
         <?php endif; ?>
     </div>
@@ -144,7 +145,50 @@ if ($pkg['first_event_utc'] !== null && $pkg['last_event_utc'] !== null) {
         wickUpColor: '#22c55e',
         wickDownColor: '#f0524f'
     });
-    series.setData(P.bars);
+    var volumeSeries = chart.addHistogramSeries({
+        priceFormat: { type: 'volume' },
+        priceScaleId: '',
+        scaleMargins: { top: 0.82, bottom: 0 },
+        lastValueVisible: false,
+        priceLineVisible: false
+    });
+    var vwapSeries = chart.addLineSeries({
+        color: '#4f8cff',
+        lineWidth: 1,
+        lastValueVisible: false,
+        priceLineVisible: false,
+        crosshairMarkerVisible: false
+    });
+
+    function volumeData(bars) {
+        return bars.map(function (b) {
+            return {
+                time: b.time,
+                value: b.volume || 0,
+                color: (b.close >= b.open) ? 'rgba(34, 197, 94, 0.35)' : 'rgba(240, 82, 79, 0.35)'
+            };
+        });
+    }
+
+    function vwapData(bars) {
+        var cumPV = 0, cumV = 0, out = [];
+        bars.forEach(function (b) {
+            var v = b.volume || 0;
+            var tp = ((b.high + b.low + b.close) / 3);
+            cumPV += tp * v;
+            cumV += v;
+            out.push({ time: b.time, value: cumV > 0 ? cumPV / cumV : b.close });
+        });
+        return out;
+    }
+
+    function setChartData(bars) {
+        series.setData(bars);
+        volumeSeries.setData(volumeData(bars));
+        vwapSeries.setData(vwapData(bars));
+    }
+
+    setChartData(P.bars);
     if (P.markers.length) {
         series.setMarkers(P.markers);
     }
@@ -153,6 +197,13 @@ if ($pkg['first_event_utc'] !== null && $pkg['last_event_utc'] !== null) {
     });
 
     chart.timeScale().fitContent();
+
+    var noticeEl = document.getElementById('chartNotice');
+    function showNotice(msg) {
+        if (!noticeEl) return;
+        noticeEl.textContent = msg || '';
+        noticeEl.hidden = !msg;
+    }
 
     // --- Shared market-data ranges -------------------------------------
     var titleEl = document.getElementById('chartTitle');
@@ -174,6 +225,7 @@ if ($pkg['first_event_utc'] !== null && $pkg['last_event_utc'] !== null) {
 
     function loadMarket(from, to) {
         setBusy(true);
+        showNotice('');
         var url = <?= json_encode(url('/charts/bars')) ?> +
             '?symbol=' + encodeURIComponent(M.symbol) +
             '&from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to);
@@ -181,8 +233,15 @@ if ($pkg['first_event_utc'] !== null && $pkg['last_event_utc'] !== null) {
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 setBusy(false);
-                if (!d.ok || !d.bars.length) return;
-                series.setData(d.bars);
+                if (!d.ok) {
+                    showNotice(d.error || 'Could not load that market range.');
+                    return;
+                }
+                if (!d.bars.length) {
+                    showNotice('No ' + (M.symbol || 'market') + ' bars found in this range. Previous chart kept — try a wider preset or import more bar history.');
+                    return;
+                }
+                setChartData(d.bars);
                 if (P.markers.length) {
                     series.setMarkers(snappedMarkers(d.tf));
                 }
@@ -191,7 +250,10 @@ if ($pkg['first_event_utc'] !== null && $pkg['last_event_utc'] !== null) {
                 }
                 chart.timeScale().fitContent();
             })
-            .catch(function () { setBusy(false); });
+            .catch(function () {
+                setBusy(false);
+                showNotice('Failed to load market data for that range. Check your connection and try again.');
+            });
     }
 
     document.querySelectorAll('.range-btn').forEach(function (btn) {
@@ -203,7 +265,8 @@ if ($pkg['first_event_utc'] !== null && $pkg['last_event_utc'] !== null) {
     var tradeBtn = document.getElementById('btnRangeTrade');
     if (tradeBtn) {
         tradeBtn.addEventListener('click', function () {
-            series.setData(P.bars);
+            setChartData(P.bars);
+            showNotice('');
             if (P.markers.length) {
                 series.setMarkers(P.markers);
             }

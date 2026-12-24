@@ -14,6 +14,67 @@ class Tag
     }
 
     /** @return array<int, array<string, mixed>> */
+    public static function allForUser(int $userId): array
+    {
+        $stmt = db()->prepare('SELECT id, name, kind, color FROM tags WHERE user_id = ? ORDER BY name');
+        $stmt->execute([$userId]);
+        return $stmt->fetchAll();
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function findForUser(int $userId, int $id): ?array
+    {
+        $stmt = db()->prepare('SELECT id, name, kind, color FROM tags WHERE id = ? AND user_id = ?');
+        $stmt->execute([$id, $userId]);
+        return $stmt->fetch() ?: null;
+    }
+
+    /**
+     * Add or remove one user-owned tag on a set of user-owned trades.
+     * Returns the number of trades actually changed (existing links ignored on add).
+     *
+     * @param int[] $tradeIds
+     */
+    public static function bulkApply(int $userId, array $tradeIds, int $tagId, bool $add): int
+    {
+        if (!self::findForUser($userId, $tagId)) {
+            return 0;
+        }
+        $ids = array_values(array_unique(array_filter(array_map('intval', $tradeIds), static fn (int $v): bool => $v > 0)));
+        if (!$ids) {
+            return 0;
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            if ($add) {
+                $stmt = $pdo->prepare(
+                    "INSERT IGNORE INTO trade_tags (trade_id, tag_id)
+                     SELECT t.id, ? FROM trades t WHERE t.user_id = ? AND t.id IN ($ph)"
+                );
+                $stmt->execute(array_merge([$tagId, $userId], $ids));
+                $changed = $stmt->rowCount();
+            } else {
+                $stmt = $pdo->prepare(
+                    "DELETE tt FROM trade_tags tt
+                     JOIN trades t ON t.id = tt.trade_id
+                     WHERE tt.tag_id = ? AND t.user_id = ? AND tt.trade_id IN ($ph)"
+                );
+                $stmt->execute(array_merge([$tagId, $userId], $ids));
+                $changed = $stmt->rowCount();
+            }
+            $pdo->commit();
+            return $changed;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /** @return array<int, array<string, mixed>> */
     public static function forTrade(int $tradeId): array
     {
         $stmt = db()->prepare(

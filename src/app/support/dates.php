@@ -57,3 +57,48 @@ function et_day_bounds_for_ts(int $timestamp): array
     $end = $local->setTime(23, 59, 59)->setTimezone($utc)->format('Y-m-d H:i:s');
     return [$start, $end];
 }
+
+/**
+ * Bounds of the CME trading session containing an anchor timestamp:
+ * 18:00 ET previous calendar day → 17:00 ET session day. DST-safe.
+ *
+ * @return array{0: string, 1: string} UTC 'Y-m-d H:i:s' [from, to]
+ */
+function cme_session_bounds_utc(int $anchorTs): array
+{
+    $et = new DateTimeZone('America/New_York');
+    $utc = new DateTimeZone('UTC');
+    $local = (new DateTimeImmutable('@' . $anchorTs))->setTimezone($et);
+    $sessionDate = (int)$local->format('G') >= 18
+        ? $local->format('Y-m-d')
+        : $local->modify('-1 day')->format('Y-m-d');
+    $start = new DateTimeImmutable($sessionDate . ' 18:00:00', $et);
+    $end = $start->modify('+1 day')->setTime(17, 0, 0);
+    return [
+        $start->setTimezone($utc)->format('Y-m-d H:i:s'),
+        $end->setTimezone($utc)->format('Y-m-d H:i:s'),
+    ];
+}
+
+/**
+ * Resolve a dashboard quick-range token into ET calendar dates.
+ * Returns null for an unknown token or invalid today; ['', ''] means all-time.
+ *
+ * @return array{0: string, 1: string}|null [fromYmd, toYmd]
+ */
+function dashboard_preset_bounds(string $preset, string $todayEt): ?array
+{
+    if (!valid_ymd($todayEt)) {
+        return null;
+    }
+    $d = new DateTimeImmutable($todayEt, new DateTimeZone('UTC'));
+    return match ($preset) {
+        'today' => [$todayEt, $todayEt],
+        '7d' => [$d->modify('-6 days')->format('Y-m-d'), $todayEt],
+        '30d' => [$d->modify('-29 days')->format('Y-m-d'), $todayEt],
+        'mtd' => [$d->format('Y-m-01'), $todayEt],
+        'ytd' => [$d->format('Y-01-01'), $todayEt],
+        'all' => ['', ''],
+        default => null,
+    };
+}

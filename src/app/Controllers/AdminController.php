@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Models\Account;
 use App\Models\DbStats;
+use App\Models\Instrument;
 use App\Models\Journal;
 use App\Models\Trade;
 use App\Models\User;
@@ -31,6 +32,154 @@ class AdminController
     {
         require_admin();
         view('admin/index', ['users' => User::overview()]);
+    }
+
+    /** Admin: instruments list + add form. */
+    public function instruments(): void
+    {
+        require_admin();
+        view('admin/instruments', [
+            'instruments' => Instrument::allAdmin(),
+            'old' => ['symbol' => '', 'name' => '', 'exchange' => 'CME', 'point_value' => '', 'tick_size' => ''],
+            'errors' => [],
+        ]);
+    }
+
+    public function storeInstrument(): void
+    {
+        require_admin();
+        verify_csrf();
+        $in = $this->collectInstrumentInput();
+        [$fields, $errors] = $this->validateInstrumentInput($in, null);
+        if ($errors) {
+            view('admin/instruments', [
+                'instruments' => Instrument::allAdmin(),
+                'old' => $in,
+                'errors' => $errors,
+            ]);
+        }
+        Instrument::create($fields);
+        flash('success', 'Instrument "' . $fields['symbol'] . '" added and available for imports/manual trades.');
+        redirect('/admin/instruments');
+    }
+
+    public function editInstrument(string $id): void
+    {
+        require_admin();
+        $inst = Instrument::find((int)$id);
+        if (!$inst) {
+            view('errors/404', [], 404);
+        }
+        view('admin/instrument_edit', [
+            'instrument' => $inst,
+            'old' => $this->instrumentToInput($inst),
+            'errors' => [],
+        ]);
+    }
+
+    public function updateInstrument(string $id): void
+    {
+        require_admin();
+        verify_csrf();
+        $inst = Instrument::find((int)$id);
+        if (!$inst) {
+            view('errors/404', [], 404);
+        }
+        $in = $this->collectInstrumentInput();
+        [$fields, $errors] = $this->validateInstrumentInput($in, (int)$inst['id']);
+        if ($errors) {
+            view('admin/instrument_edit', [
+                'instrument' => $inst,
+                'old' => $in,
+                'errors' => $errors,
+            ]);
+        }
+        Instrument::update((int)$inst['id'], $fields);
+        flash('success', 'Instrument "' . $fields['symbol'] . '" updated.');
+        redirect('/admin/instruments');
+    }
+
+    public function toggleInstrument(string $id): void
+    {
+        require_admin();
+        verify_csrf();
+        $inst = Instrument::find((int)$id);
+        if (!$inst) {
+            view('errors/404', [], 404);
+        }
+        $wasActive = (int)$inst['is_active'] === 1;
+        Instrument::setActive((int)$inst['id'], !$wasActive);
+        flash('success', 'Instrument "' . $inst['symbol'] . '" ' . ($wasActive ? 'deactivated (hidden from new imports/forms; existing trades kept).' : 'reactivated.'));
+        redirect('/admin/instruments');
+    }
+
+    /** @return array<string, string> */
+    private function collectInstrumentInput(): array
+    {
+        return [
+            'symbol' => strtoupper(trim((string)($_POST['symbol'] ?? ''))),
+            'name' => trim((string)($_POST['name'] ?? '')),
+            'exchange' => strtoupper(trim((string)($_POST['exchange'] ?? ''))),
+            'point_value' => trim((string)($_POST['point_value'] ?? '')),
+            'tick_size' => trim((string)($_POST['tick_size'] ?? '')),
+        ];
+    }
+
+    /** @param array<string, mixed> $inst @return array<string, string> */
+    private function instrumentToInput(array $inst): array
+    {
+        return [
+            'symbol' => (string)$inst['symbol'],
+            'name' => (string)$inst['name'],
+            'exchange' => (string)$inst['exchange'],
+            'point_value' => rtrim(rtrim(sprintf('%.4F', (float)$inst['point_value']), '0'), '.'),
+            'tick_size' => rtrim(rtrim(sprintf('%.4F', (float)$inst['tick_size']), '0'), '.'),
+        ];
+    }
+
+    /**
+     * @param array<string, string> $in
+     * @return array{0: array{symbol: string, name: string, exchange: string, point_value: float, tick_size: float}, 1: string[]}
+     */
+    private function validateInstrumentInput(array $in, ?int $ignoreId): array
+    {
+        $errors = [];
+        $symbol = (string)$in['symbol'];
+        $name = (string)$in['name'];
+        $exchange = (string)$in['exchange'] !== '' ? (string)$in['exchange'] : 'CME';
+        if ($symbol === '' || preg_match('/^[A-Z0-9._\/-]{1,20}$/', $symbol) !== 1) {
+            $errors[] = 'A valid symbol (up to 20 chars: A-Z, 0-9, . _ / -) is required.';
+        }
+        if ($name === '' || mb_strlen($name) > 100) {
+            $errors[] = 'A name (up to 100 characters) is required.';
+        }
+        if (mb_strlen($exchange) > 20) {
+            $errors[] = 'An exchange (up to 20 characters) is required.';
+        }
+        $pvRaw = str_replace(',', '.', (string)$in['point_value']);
+        $tsRaw = str_replace(',', '.', (string)$in['tick_size']);
+        $pv = is_numeric($pvRaw) ? (float)$pvRaw : null;
+        $ts = is_numeric($tsRaw) ? (float)$tsRaw : null;
+        if ($pv === null || !is_finite($pv) || $pv <= 0 || $pv > 1000000) {
+            $errors[] = 'Point value must be a positive number (USD per 1.0 point per contract).';
+        }
+        if ($ts === null || !is_finite($ts) || $ts <= 0 || $ts > 1000000) {
+            $errors[] = 'Tick size must be a positive number (price points per tick).';
+        }
+        if ($symbol !== '') {
+            $existing = Instrument::findBySymbol($symbol);
+            if ($existing && (int)$existing['id'] !== (int)$ignoreId) {
+                $errors[] = 'An instrument with symbol "' . $symbol . '" already exists.';
+            }
+        }
+        $fields = [
+            'symbol' => $symbol,
+            'name' => $name,
+            'exchange' => $exchange,
+            'point_value' => $pv ?? 0.0,
+            'tick_size' => $ts ?? 0.0,
+        ];
+        return [$fields, $errors];
     }
 
     public function createUserForm(): void

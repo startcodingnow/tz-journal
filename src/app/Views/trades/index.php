@@ -8,10 +8,32 @@ $perPage = (int)($perPage ?? 100);
 $totalCount = (int)($totalCount ?? count($trades));
 $totalPages = (int)($totalPages ?? 1);
 $pageQuery = (array)($pageQuery ?? []);
+$sort = (string)($sort ?? 'closed');
+$dir = (string)($dir ?? 'desc');
+$tags = (array)($tags ?? []);
+$singleDate = (string)($singleDate ?? '');
+$returnTo = (string)($returnTo ?? '/trades');
+
 $pageUrl = static function (int $p) use ($pageQuery): string {
     $q = $pageQuery;
     $q['page'] = $p;
     return url('/trades?' . http_build_query($q));
+};
+$sortUrl = static function (string $key) use ($pageQuery, $sort, $dir): string {
+    $q = $pageQuery;
+    $q['sort'] = $key;
+    $q['dir'] = $sort === $key
+        ? ($dir === 'asc' ? 'desc' : 'asc')
+        : (in_array($key, ['symbol', 'side', 'account'], true) ? 'asc' : 'desc');
+    return url('/trades?' . http_build_query($q));
+};
+$sortTh = static function (string $key, string $label, string $cls = '') use ($sort, $dir, $sortUrl): string {
+    $active = $sort === $key;
+    $arrow = $active ? ($dir === 'asc' ? '&#9650;' : '&#9660;') : '';
+    $classAttr = $cls !== '' ? ' class="' . e($cls) . '"' : '';
+    return '<th' . $classAttr . '><a class="th-sort' . ($active ? ' active' : '') . '" href="' . e($sortUrl($key)) . '"'
+        . ($active ? ' aria-sort="' . ($dir === 'asc' ? 'ascending' : 'descending') . '"' : '') . '>'
+        . e($label) . ($arrow !== '' ? ' <span class="sort-ind">' . $arrow . '</span>' : '') . '</a></th>';
 };
 ?>
 <div class="page-head">
@@ -20,10 +42,15 @@ $pageUrl = static function (int $p) use ($pageQuery): string {
 </div>
 
 <section class="card" style="margin-bottom: 18px;">
-    <form method="get" action="<?= url('/trades') ?>" class="toolbar card-body">
+    <form method="get" action="<?= url('/trades') ?>" class="toolbar card-body trades-filter">
         <div class="acct-dd-holder" style="margin-bottom: 0;">
             <?php require __DIR__ . '/../partials/account_filter.php'; ?>
         </div>
+        <label class="field field-search">
+            <span>Search</span>
+            <input type="search" name="q" value="<?= e($filters['q'] ?? '') ?>" maxlength="100"
+                   placeholder="Symbol, account, tag, notes, #id">
+        </label>
         <label class="field">
             <span>Instrument</span>
             <select name="instrument_id">
@@ -44,23 +71,38 @@ $pageUrl = static function (int $p) use ($pageQuery): string {
             </select>
         </label>
         <label class="field">
-            <span>Day (ET)</span>
-            <input type="date" name="date" value="<?= e($filters['date']) ?>">
+            <span>Tag</span>
+            <select name="tag_id">
+                <option value="0">Any tag</option>
+                <?php foreach ($tags as $tg): ?>
+                    <option value="<?= (int)$tg['id'] ?>" <?= (int)($filters['tag_id'] ?? 0) === (int)$tg['id'] ? 'selected' : '' ?>>
+                        <?= e($tg['name']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <label class="field field-date">
+            <span>Closed from (ET)</span>
+            <input type="date" name="from" value="<?= e($filters['from'] ?? '') ?>">
+        </label>
+        <label class="field field-date">
+            <span>Closed to (ET)</span>
+            <input type="date" name="to" value="<?= e($filters['to'] ?? '') ?>">
         </label>
         <button type="submit" class="btn btn-primary">Apply</button>
         <a class="btn" href="<?= url('/trades?accounts[]=0') ?>">Clear</a>
     </form>
 </section>
 
-<?php if ($filters['date'] !== ''): ?>
+<?php if ($singleDate !== ''): ?>
     <section class="card" style="margin-bottom: 18px;">
         <div class="card-head">
-            <h2>Day journal &mdash; <?= e($filters['date']) ?> (ET)</h2>
-            <a class="btn btn-sm" href="<?= url('/calendar?month=' . substr($filters['date'], 0, 7)) ?>">Calendar</a>
+            <h2>Day journal &mdash; <?= e($singleDate) ?> (ET)</h2>
+            <a class="btn btn-sm" href="<?= url('/calendar?month=' . substr($singleDate, 0, 7)) ?>">Calendar</a>
         </div>
         <form method="post" action="<?= url('/calendar/day-note') ?>" class="card-body">
             <?= csrf_field() ?>
-            <input type="hidden" name="date" value="<?= e($filters['date']) ?>">
+            <input type="hidden" name="date" value="<?= e($singleDate) ?>">
             <div class="journal-grid">
                 <span class="j-lab-mood">Mood (1 bad &ndash; 5 great)</span>
                 <span class="j-lab-notes">Notes about the day (market, mindset, mistakes&hellip;)</span>
@@ -102,56 +144,86 @@ $pageUrl = static function (int $p) use ($pageQuery): string {
 
 <section class="card">
     <div class="card-head">
-    <h2>All trades</h2>
-    <a class="btn btn-sm btn-primary" href="<?= url('/trades/new') ?>">+ Add trade</a>
-</div>
-    <?php if ($trades): ?>
-        <div class="table-scroll">
-            <table class="table">
-                <thead>
-                <tr>
-                    <th>Closed (ET)</th>
-                    <th>Symbol</th>
-                    <th>Side</th>
-                    <th class="num">Qty</th>
-                    <th class="num">Entry</th>
-                    <th class="num">Exit</th>
-                    <th class="num">Points</th>
-                    <th class="num">Gross</th>
-                    <th class="num">Comm</th>
-                    <th class="num">Net</th>
-                    <th>Account</th>
-                </tr>
-                </thead>
-                <tbody>
-                <?php foreach ($trades as $t): ?>
-                    <tr data-href="<?= url('/trades/' . (int)$t['id']) ?>">
-                        <td>
-                            <a href="<?= url('/trades/' . (int)$t['id']) ?>" style="color: inherit;">
-                                <?= e(ny_time($t['is_open'] ? $t['entry_at'] : $t['exit_at'], 'M j, H:i')) ?>
-                            </a>
-                        </td>
-                        <td class="symbol"><?= e($t['symbol']) ?></td>
-                        <td>
-                            <?php if ($t['is_open']): ?>
-                                <span class="side side-open">open</span>
-                            <?php else: ?>
-                                <span class="side side-<?= e($t['side']) ?>"><?= e($t['side']) ?></span>
-                            <?php endif; ?>
-                        </td>
-                        <td class="num"><?= (int)$t['quantity'] ?></td>
-                        <td class="num"><?= e(fmt_price($t['entry_price'])) ?></td>
-                        <td class="num"><?= e(fmt_price($t['exit_price'])) ?></td>
-                        <td class="num"><?= e(fmt_points($t['points'])) ?></td>
-                        <td class="num"><?= $t['is_open'] ? '&mdash;' : fmt_money($t['gross_pnl']) ?></td>
-                        <td class="num"><?= fmt_money($t['commission']) ?></td>
-                        <td class="num <?= pnl_class((float)$t['net_pnl']) ?>"><?= $t['is_open'] ? '&mdash;' : fmt_money($t['net_pnl']) ?></td>
-                        <td class="muted"><?= e($t['account_name']) ?></td>
-                    </tr>
-                <?php endforeach; ?>
-                </tbody>
-            </table>
+        <h2>All trades</h2>
+        <div class="card-actions">
+            <a class="btn btn-sm" href="<?= url('/export/trades.csv') ?>">Export CSV</a>
+            <a class="btn btn-sm btn-primary" href="<?= url('/trades/new') ?>">+ Add trade</a>
         </div>
+    </div>
+    <?php if ($trades): ?>
+        <form method="post" action="<?= url('/trades/bulk-tag') ?>" id="bulkTagForm">
+            <?= csrf_field() ?>
+            <input type="hidden" name="return" value="<?= e($returnTo) ?>">
+            <div class="bulk-bar">
+                <label class="bulk-check-all"><input type="checkbox" id="bulkAll" autocomplete="off"> Select page</label>
+                <span class="muted small" id="bulkCount">0 selected</span>
+                <?php if ($tags): ?>
+                    <select name="tag_id" required aria-label="Tag">
+                        <?php foreach ($tags as $tg): ?>
+                            <option value="<?= (int)$tg['id'] ?>"><?= e($tg['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <select name="action" aria-label="Bulk tag action">
+                        <option value="add">Add tag</option>
+                        <option value="remove">Remove tag</option>
+                    </select>
+                    <button type="submit" class="btn btn-sm">Apply to selected</button>
+                <?php else: ?>
+                    <span class="muted small">No tags yet &mdash; add one by editing a trade first.</span>
+                <?php endif; ?>
+            </div>
+            <div class="table-scroll">
+                <table class="table">
+                    <thead>
+                    <tr>
+                        <th class="bulk-col"><input type="checkbox" id="bulkAllHead" aria-label="Select all visible trades" autocomplete="off"></th>
+                        <?= $sortTh('closed', 'Closed (ET)') ?>
+                        <?= $sortTh('symbol', 'Symbol') ?>
+                        <?= $sortTh('side', 'Side') ?>
+                        <?= $sortTh('qty', 'Qty', 'num') ?>
+                        <?= $sortTh('entry', 'Entry', 'num') ?>
+                        <?= $sortTh('exit', 'Exit', 'num') ?>
+                        <?= $sortTh('points', 'Points', 'num') ?>
+                        <?= $sortTh('gross', 'Gross', 'num') ?>
+                        <?= $sortTh('commission', 'Comm', 'num') ?>
+                        <?= $sortTh('net', 'Net', 'num') ?>
+                        <?= $sortTh('account', 'Account') ?>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($trades as $t): ?>
+                        <tr data-href="<?= url('/trades/' . (int)$t['id']) ?>">
+                            <td class="bulk-col">
+                                <input type="checkbox" name="trade_ids[]" value="<?= (int)$t['id'] ?>"
+                                       class="bulk-check" aria-label="Select trade #<?= (int)$t['id'] ?>" autocomplete="off">
+                            </td>
+                            <td>
+                                <a href="<?= url('/trades/' . (int)$t['id']) ?>" style="color: inherit;">
+                                    <?= e(ny_time($t['is_open'] ? $t['entry_at'] : $t['exit_at'], 'M j, H:i')) ?>
+                                </a>
+                            </td>
+                            <td class="symbol"><?= e($t['symbol']) ?></td>
+                            <td>
+                                <?php if ($t['is_open']): ?>
+                                    <span class="side side-open">open</span>
+                                <?php else: ?>
+                                    <span class="side side-<?= e($t['side']) ?>"><?= e($t['side']) ?></span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="num"><?= (int)$t['quantity'] ?></td>
+                            <td class="num"><?= e(fmt_price($t['entry_price'])) ?></td>
+                            <td class="num"><?= e(fmt_price($t['exit_price'])) ?></td>
+                            <td class="num"><?= e(fmt_points($t['points'])) ?></td>
+                            <td class="num"><?= $t['is_open'] ? '&mdash;' : fmt_money($t['gross_pnl']) ?></td>
+                            <td class="num"><?= fmt_money($t['commission']) ?></td>
+                            <td class="num <?= pnl_class((float)$t['net_pnl']) ?>"><?= $t['is_open'] ? '&mdash;' : fmt_money($t['net_pnl']) ?></td>
+                            <td class="muted"><?= e($t['account_name']) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </form>
         <?php
         $showFrom = $totalCount > 0 ? ($page - 1) * $perPage + 1 : 0;
         $showTo = min($totalCount, $page * $perPage);
@@ -203,7 +275,7 @@ $pageUrl = static function (int $p) use ($pageQuery): string {
     <?php else: ?>
         <div class="empty" style="margin: 0; border: 0;">
             <strong>No trades found.</strong><br>
-            <?php if ($accountSel || $filters['instrument_id'] || $filters['side']): ?>
+            <?php if ($accountSel || $filters['instrument_id'] || $filters['side'] || ($filters['from'] ?? '') !== '' || ($filters['to'] ?? '') !== '' || ($filters['q'] ?? '') !== '' || ($filters['tag_id'] ?? 0) > 0): ?>
                 Try clearing the filters &mdash; or <a href="<?= url('/import') ?>">import a NinjaTrader export</a>.
             <?php else: ?>
                 <a href="<?= url('/import') ?>">Import a NinjaTrader export</a> or
@@ -223,6 +295,31 @@ $pageUrl = static function (int $p) use ($pageQuery): string {
             window.location.assign(row.dataset.href);
         });
     });
+
+    var all = document.getElementById('bulkAll');
+    var head = document.getElementById('bulkAllHead');
+    var checks = Array.prototype.slice.call(document.querySelectorAll('.bulk-check'));
+    var countEl = document.getElementById('bulkCount');
+    if (!checks.length || !all) return;
+
+    function refresh() {
+        var checked = checks.filter(function (c) { return c.checked; }).length;
+        if (countEl) countEl.textContent = checked + ' selected';
+        [all, head].forEach(function (box) {
+            if (!box) return;
+            box.checked = checked > 0 && checked === checks.length;
+            box.indeterminate = checked > 0 && checked < checks.length;
+        });
+    }
+    [all, head].forEach(function (box) {
+        if (!box) return;
+        box.addEventListener('change', function () {
+            checks.forEach(function (c) { c.checked = box.checked; });
+            refresh();
+        });
+    });
+    checks.forEach(function (c) { c.addEventListener('change', refresh); });
+    refresh();
 })();
 </script>
 <?php require __DIR__ . '/../layout/footer.php'; ?>

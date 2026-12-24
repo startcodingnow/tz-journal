@@ -116,6 +116,7 @@ class ChartController
                 'high' => (float)$b['high'],
                 'low' => (float)$b['low'],
                 'close' => (float)$b['close'],
+                'volume' => (float)$b['volume'],
             ];
         }
 
@@ -211,6 +212,7 @@ class ChartController
                 'high' => (float)$b['high'],
                 'low' => (float)$b['low'],
                 'close' => (float)$b['close'],
+                'volume' => (float)$b['volume'],
             ];
         }
 
@@ -400,8 +402,10 @@ class ChartController
             'from' => $fromEt->setTimezone($utc)->format('Y-m-d H:i:s'),
             'to' => $toEt->setTimezone($utc)->format('Y-m-d H:i:s'),
         ];
+        $cme = cme_session_bounds_utc($anchorTs);
         $presets = [
-            $mkRange('Session', $dayStartEt, $dayEndEt),
+            $mkRange('ET Day', $dayStartEt, $dayEndEt),
+            ['label' => 'CME Session', 'from' => $cme[0], 'to' => $cme[1]],
             $mkRange('Week', $dayStartEt->modify('-7 days'), $dayEndEt->modify('+1 day')),
             $mkRange('Month', $dayStartEt->modify('-30 days'), $dayEndEt->modify('+1 day')),
             $mkRange('3 Months', $dayStartEt->modify('-90 days'), $dayEndEt->modify('+1 day')),

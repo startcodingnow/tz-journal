@@ -64,11 +64,12 @@ if ($t['entry_at'] !== null && $t['exit_at'] !== null) {
         </span>
     </div>
     <div class="chart-panel" id="chartPanelWrap"><div id="pkgChart"></div></div>
+    <div id="chartNotice" class="chart-notice" hidden></div>
     <div class="card-body muted small" style="padding: 6px 14px 10px;">
         <?php if ($hasMarketData): ?>
             Mouse wheel: zoom &middot; drag chart: pan &middot; Expand: fullscreen, Esc to leave.
-            The chart is built from your imported session-bar history &mdash; Session/Week/Month/All data
-            extend it, coarser resolutions load automatically for wide ranges.
+            The chart is built from your imported session-bar history &mdash; ET Day/CME Session/Week/Month/3 Months/All data
+            extend it, coarser resolutions load automatically for wide ranges. Volume and VWAP are overlaid.
         <?php else: ?>
             No imported bar data covers this trade yet. Import the matching session bars
             (or a NinjaTrader <span class="mono">Last.txt</span> history file) and the chart fills in here.
@@ -109,7 +110,50 @@ if ($t['entry_at'] !== null && $t['exit_at'] !== null) {
         wickUpColor: '#22c55e',
         wickDownColor: '#f0524f'
     });
-    series.setData(P.bars);
+    var volumeSeries = chart.addHistogramSeries({
+        priceFormat: { type: 'volume' },
+        priceScaleId: '',
+        scaleMargins: { top: 0.82, bottom: 0 },
+        lastValueVisible: false,
+        priceLineVisible: false
+    });
+    var vwapSeries = chart.addLineSeries({
+        color: '#4f8cff',
+        lineWidth: 1,
+        lastValueVisible: false,
+        priceLineVisible: false,
+        crosshairMarkerVisible: false
+    });
+
+    function volumeData(bars) {
+        return bars.map(function (b) {
+            return {
+                time: b.time,
+                value: b.volume || 0,
+                color: (b.close >= b.open) ? 'rgba(34, 197, 94, 0.35)' : 'rgba(240, 82, 79, 0.35)'
+            };
+        });
+    }
+
+    function vwapData(bars) {
+        var cumPV = 0, cumV = 0, out = [];
+        bars.forEach(function (b) {
+            var v = b.volume || 0;
+            var tp = ((b.high + b.low + b.close) / 3);
+            cumPV += tp * v;
+            cumV += v;
+            out.push({ time: b.time, value: cumV > 0 ? cumPV / cumV : b.close });
+        });
+        return out;
+    }
+
+    function setChartData(bars) {
+        series.setData(bars);
+        volumeSeries.setData(volumeData(bars));
+        vwapSeries.setData(vwapData(bars));
+    }
+
+    setChartData(P.bars);
     if (P.markers.length) {
         series.setMarkers(P.markers);
     }
@@ -118,6 +162,13 @@ if ($t['entry_at'] !== null && $t['exit_at'] !== null) {
     });
 
     chart.timeScale().fitContent();
+
+    var noticeEl = document.getElementById('chartNotice');
+    function showNotice(msg) {
+        if (!noticeEl) return;
+        noticeEl.textContent = msg || '';
+        noticeEl.hidden = !msg;
+    }
 
     var titleEl = document.getElementById('chartTitle');
     var baseTitle = titleEl ? titleEl.textContent : '';
@@ -138,6 +189,7 @@ if ($t['entry_at'] !== null && $t['exit_at'] !== null) {
 
     function loadMarket(from, to) {
         setBusy(true);
+        showNotice('');
         var url = <?= json_encode(url('/charts/bars')) ?> +
             '?symbol=' + encodeURIComponent(M.symbol) +
             '&from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to);
@@ -145,8 +197,15 @@ if ($t['entry_at'] !== null && $t['exit_at'] !== null) {
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 setBusy(false);
-                if (!d.ok || !d.bars.length) return;
-                series.setData(d.bars);
+                if (!d.ok) {
+                    showNotice(d.error || 'Could not load that market range.');
+                    return;
+                }
+                if (!d.bars.length) {
+                    showNotice('No ' + (M.symbol || 'market') + ' bars found in this range. Previous chart kept — try a wider preset or import more bar history.');
+                    return;
+                }
+                setChartData(d.bars);
                 if (P.markers.length) {
                     series.setMarkers(snappedMarkers(d.tf));
                 }
@@ -155,7 +214,10 @@ if ($t['entry_at'] !== null && $t['exit_at'] !== null) {
                 }
                 chart.timeScale().fitContent();
             })
-            .catch(function () { setBusy(false); });
+            .catch(function () {
+                setBusy(false);
+                showNotice('Failed to load market data for that range. Check your connection and try again.');
+            });
     }
 
     document.querySelectorAll('.range-btn').forEach(function (btn) {

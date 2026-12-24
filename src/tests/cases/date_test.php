@@ -52,3 +52,32 @@ test('et_day_bounds_for_ts picks the ET calendar day of a UTC timestamp', functi
     expect_eq($b[0], '2026-01-15 05:00:00', 'session starts Jan 15 ET midnight');
     expect_eq($b[1], '2026-01-16 04:59:59', 'session ends Jan 15 ET day');
 });
+
+test('dashboard quick-range presets resolve calendar dates correctly', function () {
+    expect_eq(dashboard_preset_bounds('today', '2026-03-10'), ['2026-03-10', '2026-03-10'], 'today');
+    expect_eq(dashboard_preset_bounds('7d', '2026-03-10'), ['2026-03-04', '2026-03-10'], '7d inclusive');
+    expect_eq(dashboard_preset_bounds('30d', '2026-03-10'), ['2026-02-09', '2026-03-10'], '30d inclusive');
+    expect_eq(dashboard_preset_bounds('mtd', '2026-03-10'), ['2026-03-01', '2026-03-10'], 'month to date');
+    expect_eq(dashboard_preset_bounds('ytd', '2026-03-10'), ['2026-01-01', '2026-03-10'], 'year to date');
+    expect_eq(dashboard_preset_bounds('all', '2026-03-10'), ['', ''], 'all-time');
+    expect_null(dashboard_preset_bounds('bogus', '2026-03-10'), 'unknown preset');
+    expect_null(dashboard_preset_bounds('today', '2026-99-99'), 'invalid today');
+});
+
+test('cme_session_bounds_utc wraps the 18:00 ET open through 17:00 ET close', function () {
+    // 2026-03-31 09:30 EDT = 13:30 UTC; session = Mar 30 18:00 EDT -> Mar 31 17:00 EDT.
+    $b = cme_session_bounds_utc(strtotime('2026-03-31 13:30:00'));
+    expect_eq($b[0], '2026-03-30 22:00:00', 'start is 18:00 EDT prior day');
+    expect_eq($b[1], '2026-03-31 21:00:00', 'end is 17:00 EDT');
+});
+
+test('cme_session_bounds_utc handles evening anchors and DST switch', function () {
+    // 2026-03-30 23:00 UTC = 19:00 EDT Mar 30 -> same session as next morning.
+    $evening = cme_session_bounds_utc(strtotime('2026-03-30 23:00:00'));
+    expect_eq($evening[0], '2026-03-30 22:00:00', 'evening belongs to new session');
+    expect_eq($evening[1], '2026-03-31 21:00:00', 'ends next day 17:00 ET');
+    // 2026-03-08 11:00 EDT = 15:00 UTC (DST starts 02:00 ET): session began EST.
+    $dst = cme_session_bounds_utc(strtotime('2026-03-08 15:00:00'));
+    expect_eq($dst[0], '2026-03-07 23:00:00', 'start in EST (18:00 = 23:00 UTC)');
+    expect_eq($dst[1], '2026-03-08 21:00:00', 'end in EDT (17:00 = 21:00 UTC)');
+});

@@ -8,14 +8,17 @@ upload it to any PHP host and it runs.
 
 | Area | What you get |
 |---|---|
-| **Dashboard** | 18 performance, trade-quality, risk and cost tiles; equity curve and drawdown charts; time-of-day and weekday analytics; date + account filters |
+| **Dashboard** | 18 performance, trade-quality, risk and cost tiles; equity curve and drawdown charts; time-of-day and weekday analytics; quick date ranges (Today/7D/30D/MTD/YTD/All), remembered date + account filters, responsive mobile layout |
+| **Trades** | Paginated (100/page), searchable (symbol/account/provider/notes/tags/#id), ET closed-date range, tag + side + instrument filters, sortable columns, bulk add/remove tags, CSV export, day journal drill-through |
 | **Return math** | Time-weighted return (TWR) with flow-linked segmentation — deposits/withdrawals never distort performance |
-| **Calendar** | Monthly view with daily P&L, weekly column, mood dots and a per-day journal |
+| **Calendar** | Monthly view with daily P&L, weekly column, mood dots and a per-day journal; compact mobile scroll layout |
 | **Insights** | Auto-generated behavioral findings: win-rate by hour/weekday, streaks, R-multiple and duration breakdowns, tag analysis |
-| **Charts** | Every trade on candles (TradingView Lightweight Charts, vendored): entry/exit markers, price lines, session-to-multi-year context from imported bar history, fullscreen |
+| **Charts** | Every trade on candles (TradingView Lightweight Charts, vendored): entry/exit markers, price lines, volume histogram and VWAP overlays, **ET Day** + **CME Session** (18:00→17:00 ET) + week/month/3-months/all-data context, empty-range notices, fullscreen |
 | **Prop-firm tracking** | Payouts ledger with paid/pending/denied lifecycle, provider-level costs (evals, resets), per-firm net position, **CSV tax export** (semicolon + German amounts by default) |
 | **Accounts** | Multi-broker, grouped by provider; starting balances, deposits/withdrawals, per-account fees and limits; one-click archive for dead accounts |
 | **Imports** | Four NinjaTrader formats, one drop zone, auto-detected: executions grid, web-app Orders report, trade packages, and 1-minute bar history — all with **stacked dedup** (re-drops are always free) and **self-aligning clocks** |
+| **Admin** | Members overview/reset/deactivate, database usage stats, and **Instruments** management (add/edit/deactivate contract specs with validation) |
+| **Export** | Full per-user JSON journal backup (accounts, trades, fills, tags, notes, orders, packages) and all-trades CSV with formula-prefix protection |
 | **Multi-user** | Admin + isolated members; brute-force lockout, password policy, forced first-login change; per-user data wipe |
 
 ## Quick start
@@ -61,7 +64,7 @@ storage/        screenshots, outside the web root (create next to src/)
 ## Testing & quality
 
 ```bash
-docker exec tz-web php /var/www/html/tests/run.php   # 46 contract tests, no DB needed
+docker exec tz-web php /var/www/html/tests/run.php   # 50 contract tests, no DB needed
 ```
 
 TWR, market-bar aggregation, clock alignment and fingerprint dedup are covered
