@@ -173,6 +173,34 @@ class Trade
     }
 
     /**
+     * Filtered export rows (all matching rows, not paginated; same WHERE/ORDER as the list).
+     *
+     * @param array<string, mixed> $filters
+     * @return array<int, array<string, mixed>>
+     */
+    public static function exportRows(int $userId, array $filters = [], string $sort = 'closed', string $dir = 'desc'): array
+    {
+        [$where, $params] = self::filterWhere($userId, $filters);
+        $order = self::orderBySql($sort, $dir);
+        $stmt = db()->prepare(
+            "SELECT t.id, a.name AS account_name, a.provider, i.symbol, t.raw_symbol, t.side,
+                    t.quantity, t.entry_price, t.entry_at, t.exit_price, t.exit_at, t.is_open,
+                    t.stop_price, t.points, t.gross_pnl, t.commission, t.net_pnl, t.r_multiple,
+                    t.created_from, t.notes, t.created_at,
+                    (SELECT GROUP_CONCAT(tg.name ORDER BY tg.name SEPARATOR ', ')
+                     FROM trade_tags tt JOIN tags tg ON tg.id = tt.tag_id
+                     WHERE tt.trade_id = t.id) AS tags
+             FROM trades t
+             JOIN accounts a ON a.id = t.account_id
+             JOIN instruments i ON i.id = t.instrument_id
+             WHERE " . implode(' AND ', $where) . "
+             ORDER BY " . $order
+        );
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
      * Aggregate totals over the filtered set (closed trades only).
      *
      * @param array<string, mixed> $filters

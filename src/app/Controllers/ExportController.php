@@ -3,7 +3,9 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Models\Trade;
 use App\Services\JournalExport;
+use App\Services\TradeListFilters;
 
 class ExportController
 {
@@ -32,8 +34,15 @@ class ExportController
     public function tradesCsv(): void
     {
         $user = require_login();
-        $rows = JournalExport::tradeRows((int)$user['id']);
-        $name = 'tz-journal-trades-' . gmdate('Y-m-d') . '.csv';
+        $userId = (int)$user['id'];
+        if ((string)($_GET['scope'] ?? '') === 'trades') {
+            $parsed = TradeListFilters::fromRequest($userId);
+            $rows = Trade::exportRows($userId, $parsed['filters'], $parsed['sort'], $parsed['dir']);
+            $name = 'tz-journal-trades-filtered-' . gmdate('Y-m-d') . '.csv';
+        } else {
+            $rows = JournalExport::tradeRows($userId);
+            $name = 'tz-journal-trades-' . gmdate('Y-m-d') . '.csv';
+        }
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $name . '"');
         header('Cache-Control: private, no-store');

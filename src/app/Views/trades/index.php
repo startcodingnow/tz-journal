@@ -13,6 +13,7 @@ $dir = (string)($dir ?? 'desc');
 $tags = (array)($tags ?? []);
 $singleDate = (string)($singleDate ?? '');
 $returnTo = (string)($returnTo ?? '/trades');
+$exportUrl = (string)($exportUrl ?? '/export/trades.csv');
 
 $pageUrl = static function (int $p) use ($pageQuery): string {
     $q = $pageQuery;
@@ -146,7 +147,7 @@ $sortTh = static function (string $key, string $label, string $cls = '') use ($s
     <div class="card-head">
         <h2>All trades</h2>
         <div class="card-actions">
-            <a class="btn btn-sm" href="<?= url('/export/trades.csv') ?>">Export CSV</a>
+            <a class="btn btn-sm" href="<?= e(url($exportUrl)) ?>" title="Download all trades matching the current filters">Export CSV</a>
             <a class="btn btn-sm btn-primary" href="<?= url('/trades/new') ?>">+ Add trade</a>
         </div>
     </div>

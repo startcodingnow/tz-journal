@@ -22,46 +22,16 @@ class TradeController
         $user = require_login();
         $userId = (int)$user['id'];
 
-        // Multi-account selection (dropdown in the filter bar; none = all).
-        // A calendar day drill-down arrives as accounts[] alongside the date.
-        $allowedIds = array_map(static fn ($a): int => (int)$a['id'], Account::forUser($userId));
-        $accountSel = account_selection($allowedIds);
-
-        $fromRaw = valid_ymd((string)($_GET['from'] ?? '')) ? (string)$_GET['from'] : '';
-        $toRaw = valid_ymd((string)($_GET['to'] ?? '')) ? (string)$_GET['to'] : '';
-        $legacyDate = valid_ymd((string)($_GET['date'] ?? '')) ? (string)$_GET['date'] : '';
-        $from = $fromRaw !== '' ? $fromRaw : $legacyDate;
-        $to = $toRaw !== '' ? $toRaw : $legacyDate;
-        if ($from !== '' && $to !== '' && strcmp($from, $to) > 0) {
-            [$from, $to] = [$to, $from];
-            flash('error', 'The start date was after the end date — the range was swapped.');
-        }
-
-        $tags = Tag::allForUser($userId);
-        $tagIds = array_map(static fn ($t): int => (int)$t['id'], $tags);
-        $tagId = (int)($_GET['tag_id'] ?? 0);
-        if (!in_array($tagId, $tagIds, true)) {
-            $tagId = 0;
-        }
-
-        $allowedSorts = ['closed', 'symbol', 'side', 'qty', 'entry', 'exit', 'points', 'gross', 'commission', 'net', 'account'];
-        $sort = (string)($_GET['sort'] ?? 'closed');
-        if (!in_array($sort, $allowedSorts, true)) {
-            $sort = 'closed';
-        }
-        $dir = strtolower((string)($_GET['dir'] ?? 'desc')) === 'asc' ? 'asc' : 'desc';
-        $q = mb_substr(trim((string)($_GET['q'] ?? '')), 0, 100);
-
-        $filters = [
-            'account_id' => 0,
-            'account_ids' => $accountSel,
-            'instrument_id' => (int)($_GET['instrument_id'] ?? 0),
-            'side' => in_array($_GET['side'] ?? '', ['long', 'short'], true) ? (string)$_GET['side'] : '',
-            'tag_id' => $tagId,
-            'q' => $q,
-            'from' => $from,
-            'to' => $to,
-        ];
+        $parsed = \App\Services\TradeListFilters::fromRequest($userId);
+        $filters = $parsed['filters'];
+        $sort = $parsed['sort'];
+        $dir = $parsed['dir'];
+        $tags = $parsed['tags'];
+        $accountSel = $parsed['accountSel'];
+        $pageQuery = $parsed['query'];
+        $singleDate = $parsed['singleDate'];
+        $from = $filters['from'];
+        $to = $filters['to'];
 
         $perPage = 100;
         $totalCount = Trade::filteredCount($userId, $filters);
@@ -70,43 +40,18 @@ class TradeController
         $page = max(1, min($page, $totalPages));
         $offset = ($page - 1) * $perPage;
 
-        // Query string for pagination/sort/bulk-return links: only validated
-        // filters, so links are stable and never reflect arbitrary parameters.
-        $pageQuery = [];
-        if ($accountSel) {
-            $pageQuery['accounts'] = $accountSel;
-        }
-        if ($q !== '') {
-            $pageQuery['q'] = $q;
-        }
-        if ($filters['instrument_id'] > 0) {
-            $pageQuery['instrument_id'] = $filters['instrument_id'];
-        }
-        if ($filters['side'] !== '') {
-            $pageQuery['side'] = $filters['side'];
-        }
-        if ($tagId > 0) {
-            $pageQuery['tag_id'] = $tagId;
-        }
-        if ($from !== '') {
-            $pageQuery['from'] = $from;
-        }
-        if ($to !== '') {
-            $pageQuery['to'] = $to;
-        }
-        if ($sort !== 'closed') {
-            $pageQuery['sort'] = $sort;
-        }
-        if ($dir !== 'desc' || $sort !== 'closed') {
-            $pageQuery['dir'] = $dir;
-        }
-
-        $singleDate = ($from !== '' && $from === $to) ? $from : '';
         $returnQuery = $pageQuery;
         if ($page > 1) {
             $returnQuery['page'] = $page;
         }
         $returnTo = '/trades' . ($returnQuery ? '?' . http_build_query($returnQuery) : '');
+
+        // The Trades-page CSV export carries every active filter (account
+        // selection, search, range, tag, side, instrument, sort) plus scope so
+        // ExportController applies exactly the same filters as the table.
+        $exportQuery = $pageQuery;
+        $exportQuery['scope'] = 'trades';
+        $exportUrl = '/export/trades.csv?' . http_build_query($exportQuery);
 
         view('trades/index', [
             'trades' => Trade::filtered($userId, $filters, $perPage, $offset, $sort, $dir),
@@ -126,6 +71,7 @@ class TradeController
             'sort' => $sort,
             'dir' => $dir,
             'returnTo' => $returnTo,
+            'exportUrl' => $exportUrl,
         ]);
     }
 

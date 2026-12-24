@@ -159,22 +159,7 @@ class JournalExport
     /** @return array<int, array<string, mixed>> */
     public static function tradeRows(int $userId): array
     {
-        $stmt = db()->prepare(
-            "SELECT t.id, a.name AS account_name, a.provider, i.symbol, t.raw_symbol, t.side,
-                    t.quantity, t.entry_price, t.entry_at, t.exit_price, t.exit_at, t.is_open,
-                    t.stop_price, t.points, t.gross_pnl, t.commission, t.net_pnl, t.r_multiple,
-                    t.created_from, t.notes, t.created_at,
-                    (SELECT GROUP_CONCAT(tg.name ORDER BY tg.name SEPARATOR ', ')
-                     FROM trade_tags tt JOIN tags tg ON tg.id = tt.tag_id
-                     WHERE tt.trade_id = t.id) AS tags
-             FROM trades t
-             JOIN accounts a ON a.id = t.account_id
-             JOIN instruments i ON i.id = t.instrument_id
-             WHERE t.user_id = ?
-             ORDER BY t.entry_at, t.id"
-        );
-        $stmt->execute([$userId]);
-        return $stmt->fetchAll();
+        return \App\Models\Trade::exportRows($userId);
     }
 
     /** Neutralize spreadsheet-formula leading characters in user-controlled text cells. */

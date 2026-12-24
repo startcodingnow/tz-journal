@@ -9,7 +9,7 @@ upload it to any PHP host and it runs.
 | Area | What you get |
 |---|---|
 | **Dashboard** | 18 performance, trade-quality, risk and cost tiles; equity curve and drawdown charts; time-of-day and weekday analytics; quick date ranges (Today/7D/30D/MTD/YTD/All), remembered date + account filters, responsive mobile layout |
-| **Trades** | Paginated (100/page), searchable (symbol/account/provider/notes/tags/#id), ET closed-date range, tag + side + instrument filters, sortable columns, bulk add/remove tags, CSV export, day journal drill-through |
+| **Trades** | Paginated (100/page), searchable (symbol/account/provider/notes/tags/#id), ET closed-date range, tag + side + instrument filters, sortable columns, bulk add/remove tags, filter-aware CSV export, day journal drill-through |
 | **Return math** | Time-weighted return (TWR) with flow-linked segmentation — deposits/withdrawals never distort performance |
 | **Calendar** | Monthly view with daily P&L, weekly column, mood dots and a per-day journal; compact mobile scroll layout |
 | **Insights** | Auto-generated behavioral findings: win-rate by hour/weekday, streaks, R-multiple and duration breakdowns, tag analysis |
