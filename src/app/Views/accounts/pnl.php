@@ -68,7 +68,7 @@ $winRate = static fn (array $a): string => ($rate = \App\Services\AccountPnl::wi
 <section class="card">
     <div class="card-head">
         <h2>All accounts (<?= $shownAccounts ?>)</h2>
-        <span class="muted small">All-time closed journal trades &middot; packages not included in net</span>
+        <span class="muted small">Sorted by prop firm: NinjaTrader &rarr; Lucid &rarr; Tradeify &rarr; others &middot; packages not included in net</span>
     </div>
     <?php if ($accounts): ?>
         <div class="table-scroll">

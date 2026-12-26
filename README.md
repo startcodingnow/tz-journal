@@ -15,7 +15,7 @@ upload it to any PHP host and it runs.
 | **Insights** | Auto-generated behavioral findings: win-rate by hour/weekday, streaks, R-multiple and duration breakdowns, tag analysis |
 | **Charts** | Every trade on candles (TradingView Lightweight Charts, vendored): entry/exit markers, price lines, volume histogram and VWAP overlays, **ET Day** + **CME Session** (18:00→17:00 ET) + week/month/3-months/all-data context, empty-range notices, fullscreen |
 | **Prop-firm tracking** | Payouts ledger with paid/pending/denied lifecycle, provider-level costs (evals, resets), per-firm net position, **CSV tax export** (semicolon + German amounts by default) |
-| **Accounts** | Multi-broker, grouped by provider; all-accounts **P&L list view** (gross/net, commissions, W/L, win rate, packages; archived included unless "Only active accounts" is checked); starting balances, deposits/withdrawals, per-account fees and limits; one-click archive for dead accounts |
+| **Accounts** | Multi-broker, grouped by provider; all-accounts **P&L list view** (gross/net, commissions, W/L, win rate, packages; sorted NinjaTrader → Lucid → Tradeify → others; "Only active accounts" on by default, unchecked includes archived); starting balances, deposits/withdrawals, per-account fees and limits; one-click archive for dead accounts |
 | **Imports** | Four NinjaTrader formats, one drop zone, auto-detected: executions grid, web-app Orders report, trade packages, and 1-minute bar history — all with **stacked dedup** across IDs, formats and manual entries (re-drops are always free) and **self-aligning clocks** |
 | **Admin** | Members overview/reset/deactivate, database usage stats, and **Instruments** management (add/edit/deactivate contract specs with validation) |
 | **Export** | Full per-user JSON journal backup (accounts, trades, fills, tags, notes, orders, packages) and all-trades CSV with formula-prefix protection |
@@ -64,7 +64,7 @@ storage/        screenshots, outside the web root (create next to src/)
 ## Testing & quality
 
 ```bash
-docker exec tz-web php /var/www/html/tests/run.php   # 55 contract tests, no DB needed
+docker exec tz-web php /var/www/html/tests/run.php   # 56 contract tests, no DB needed
 ```
 
 TWR, account P&L summaries, market-bar aggregation, clock alignment and

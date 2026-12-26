@@ -23,14 +23,14 @@ class AccountController
 
     /**
      * List view: all accounts with all-time realized P&L totals.
-     * Archived accounts are included unless "Only active accounts" is ticked
-     * (?active=1); unchecked keeps the full list and totals.
+     * "Only active accounts" defaults ON; archived accounts are included when
+     * the checkbox is unchecked (?active=0).
      */
     public function pnl(): void
     {
         $user = require_login();
-        $activeOnly = (string)($_GET['active'] ?? '') === '1';
-        $accounts = Account::withStats((int)$user['id'], null, !$activeOnly);
+        $activeOnly = (string)($_GET['active'] ?? '1') !== '0';
+        $accounts = AccountPnl::sortAccounts(Account::withStats((int)$user['id'], null, !$activeOnly));
 
         view('accounts/pnl', [
             'accounts' => $accounts,

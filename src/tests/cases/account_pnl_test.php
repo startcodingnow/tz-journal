@@ -58,3 +58,27 @@ test('account P&L row win rate uses all closed trades (breakeven included)', fun
     expect_eq(AccountPnl::winRate(['trades' => 3, 'wins' => 2]), 66.7, 'rounded to one decimal');
     expect_null(AccountPnl::winRate(['trades' => 0, 'wins' => 0]), 'no closed trades');
 });
+
+test('account P&L list sorts NinjaTrader, Lucid, Tradeify, then other providers', function () {
+    $sorted = AccountPnl::sortAccounts([
+        ['name' => 'Tradeify TDFYSL50448587804', 'provider' => 'Tradeify', 'is_active' => 0],
+        ['name' => 'Lucid LFE05070080560016', 'provider' => 'Lucid', 'is_active' => 1],
+        ['name' => 'Other Broker B', 'provider' => 'Apex', 'is_active' => 1],
+        ['name' => 'NinjaTrader Sim101', 'provider' => 'NinjaTrader', 'is_active' => 1],
+        ['name' => 'Lucid LFE05070080560008', 'provider' => 'Lucid', 'is_active' => 0],
+        ['name' => 'NinjaTrader 1754122', 'provider' => 'NinjaTrader', 'is_active' => 1],
+        ['name' => 'Other Broker A', 'provider' => 'Topstep', 'is_active' => 1],
+    ]);
+    expect_eq(array_column($sorted, 'name'), [
+        'NinjaTrader 1754122',
+        'NinjaTrader Sim101',
+        'Lucid LFE05070080560016',
+        'Lucid LFE05070080560008',
+        'Tradeify TDFYSL50448587804',
+        'Other Broker B',
+        'Other Broker A',
+    ], 'provider priority, active before archived, then name');
+    expect_eq(AccountPnl::providerRank('ninjatrader'), 0, 'case-insensitive provider rank');
+    expect_eq(AccountPnl::providerRank('Tradeify'), 2, 'Tradeify rank');
+    expect_eq(AccountPnl::providerRank('Topstep'), 3, 'unknown providers fall after known ones');
+});

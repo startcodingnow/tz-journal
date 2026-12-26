@@ -56,7 +56,7 @@ class Account
             $sql .= ' AND a.provider = ?';
             $params[] = $provider;
         }
-        $sql .= ' GROUP BY a.id ORDER BY a.is_active DESC, a.provider, a.name';
+        $sql .= ' GROUP BY a.id ORDER BY a.name';
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll();

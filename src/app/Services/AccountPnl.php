@@ -13,6 +13,13 @@ namespace App\Services;
  */
 class AccountPnl
 {
+    /** Prop-company display priority on the Accounts P&L list. */
+    private const PROVIDER_ORDER = [
+        'ninjatrader' => 0,
+        'lucid' => 1,
+        'tradeify' => 2,
+    ];
+
     /**
      * @param array<int, array<string, mixed>> $accounts
      * @return array{
@@ -78,5 +85,44 @@ class AccountPnl
             return null;
         }
         return round((int)($account['wins'] ?? 0) / $trades * 100, 1);
+    }
+
+    /** Lower rank sorts first: NinjaTrader, Lucid, Tradeify, then other providers. */
+    public static function providerRank(string $provider): int
+    {
+        return self::PROVIDER_ORDER[strtolower(trim($provider))] ?? count(self::PROVIDER_ORDER);
+    }
+
+    /**
+     * List-view ordering: provider priority (NinjaTrader → Lucid → Tradeify →
+     * other providers alphabetically), then active accounts before archived,
+     * then account name.
+     *
+     * @param array<int, array<string, mixed>> $accounts
+     * @return array<int, array<string, mixed>>
+     */
+    public static function sortAccounts(array $accounts): array
+    {
+        usort($accounts, static function (array $a, array $b): int {
+            $rankA = self::providerRank((string)($a['provider'] ?? ''));
+            $rankB = self::providerRank((string)($b['provider'] ?? ''));
+            if ($rankA !== $rankB) {
+                return $rankA <=> $rankB;
+            }
+
+            $providerCmp = strcasecmp((string)($a['provider'] ?? ''), (string)($b['provider'] ?? ''));
+            if ($providerCmp !== 0) {
+                return $providerCmp;
+            }
+
+            $activeA = (int)($a['is_active'] ?? 1);
+            $activeB = (int)($b['is_active'] ?? 1);
+            if ($activeA !== $activeB) {
+                return $activeB <=> $activeA;
+            }
+
+            return strcasecmp((string)($a['name'] ?? ''), (string)($b['name'] ?? ''));
+        });
+        return $accounts;
     }
 }
