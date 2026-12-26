@@ -55,16 +55,18 @@ function pnl_class(float $value): string
     return 'flat';
 }
 
-/** Small "i" info icon with a hover tooltip (pure CSS, title-free).
- *  $position: 'above' (default) or 'below' — use 'below' when the label sits
- *  near the top of a card with overflow hidden, where above would clip. */
-
-/** Small "i" info icon with a hover tooltip (pure CSS, title-free).
- *  $position: 'above' (default) or 'below' — use 'below' when the label sits
- *  near the top of a card with overflow hidden, where above would clip. */
+/** Small "i" icon with a hover tooltip (pure CSS, title-free).
+ *  $position: 'above' (default), 'below' (downward, for top-of-card labels),
+ *  or 'below-left' (downward and right-aligned, for rightmost table columns). */
 function info_tip(string $text, string $position = 'above'): string
 {
-    $class = $position === 'below' ? 'info-tip tip-below' : 'info-tip';
+    $class = 'info-tip';
+    if ($position === 'below' || $position === 'below-left') {
+        $class .= ' tip-below';
+    }
+    if ($position === 'below-left') {
+        $class .= ' tip-left';
+    }
     return '<span class="' . $class . '" data-tip="' . e($text) . '">i</span>';
 }
 

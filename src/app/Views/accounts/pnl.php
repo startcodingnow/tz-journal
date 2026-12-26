@@ -79,12 +79,12 @@ $winRate = static fn (array $a): string => ($rate = \App\Services\AccountPnl::wi
                     <th>Provider</th>
                     <th>Broker account</th>
                     <th class="num">Closed</th>
-                    <th class="num">W / L</th>
+                    <th class="num">W / L <?= info_tip('Winning vs losing closed trades in this account: a trade with net P&L above $0 is a win, below $0 a loss; breakeven trades count in neither.', 'below') ?></th>
                     <th class="num">Win rate</th>
-                    <th class="num">Gross P&amp;L</th>
+                    <th class="num">Gross P&amp;L <?= info_tip('Total gross result of closed trades before commissions: price move × point value × quantity, summed across the account.', 'below') ?></th>
                     <th class="num">Commissions</th>
-                    <th class="num">Net P&amp;L</th>
-                    <th class="num">Packages P&amp;L</th>
+                    <th class="num">Net P&amp;L <?= info_tip('Total realized result after commissions: gross P&L minus commissions and extra per-side fees. This is the account\'s journal P&L.', 'below') ?></th>
+                    <th class="num">Packages P&amp;L <?= info_tip('Sum of NinjaTrader chart trade-package results (TradePnL from the Charts page) for this account. Packages are tracked separately and are not included in Gross or Net P&L.', 'below-left') ?></th>
                 </tr>
                 </thead>
                 <tbody>

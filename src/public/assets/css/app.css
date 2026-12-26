@@ -502,8 +502,10 @@ a.cal-day:hover { border-color: var(--accent); text-decoration: none; }
 .info-tip:hover::after { opacity: 1; visibility: visible; }
 
 /* "below" variant: opens downward — for labels at the top of cards whose
-   overflow: hidden would clip an upward tooltip. */
+   overflow: hidden would clip an upward tooltip. "tip-left" aligns the
+   tooltip's right edge to the icon so rightmost table columns don't clip. */
 .info-tip.tip-below::after { bottom: auto; top: calc(100% + 8px); }
+.info-tip.tip-left::after { left: auto; right: 0; transform: none; }
 
 /* Dashboard bands */
 .band-label {
