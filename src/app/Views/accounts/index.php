@@ -5,7 +5,10 @@ require __DIR__ . '/../layout/header.php';
 ?>
 <div class="page-head">
     <h1>Accounts</h1>
-    <span class="muted">Grouped by broker provider &mdash; click one to manage its accounts</span>
+    <div class="card-actions">
+        <span class="muted">Grouped by broker provider &mdash; click one to manage its accounts</span>
+        <a class="btn btn-sm btn-primary" href="<?= url('/accounts/pnl') ?>">Accounts P&amp;L list</a>
+    </div>
 </div>
 
 <section class="card" style="margin-bottom: 18px;">

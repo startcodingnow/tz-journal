@@ -42,6 +42,7 @@ $router->post('/import', ['App\Controllers\ImportController', 'upload']);
 
 // Accounts
 $router->get('/accounts', ['App\Controllers\AccountController', 'index']);
+$router->get('/accounts/pnl', ['App\Controllers\AccountController', 'pnl']);
 $router->get('/accounts/{provider}', ['App\Controllers\AccountController', 'provider']);
 $router->post('/accounts', ['App\Controllers\AccountController', 'store']);
 $router->post('/accounts/{id}', ['App\Controllers\AccountController', 'update']);

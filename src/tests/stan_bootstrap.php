@@ -27,4 +27,5 @@ require APP_PATH . '/support/auth.php';
 require APP_PATH . '/support/csrf.php';
 require APP_PATH . '/support/flash.php';
 require APP_PATH . '/support/format.php';
+require APP_PATH . '/support/dates.php';
 require APP_PATH . '/support/validation.php';

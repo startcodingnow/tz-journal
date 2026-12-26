@@ -7,6 +7,7 @@ use App\Models\Account;
 use App\Models\AccountTransfer;
 use App\Models\Journal;
 use App\Models\ProviderOrder;
+use App\Services\AccountPnl;
 use App\Services\Twr;
 
 class AccountController
@@ -17,6 +18,24 @@ class AccountController
         $user = require_login();
         view('accounts/index', [
             'providers' => Account::providersWithStats((int)$user['id']),
+        ]);
+    }
+
+    /**
+     * List view: all accounts with all-time realized P&L totals.
+     * Archived accounts are included unless "Only active accounts" is ticked
+     * (?active=1); unchecked keeps the full list and totals.
+     */
+    public function pnl(): void
+    {
+        $user = require_login();
+        $activeOnly = (string)($_GET['active'] ?? '') === '1';
+        $accounts = Account::withStats((int)$user['id'], null, !$activeOnly);
+
+        view('accounts/pnl', [
+            'accounts' => $accounts,
+            'activeOnly' => $activeOnly,
+            'summary' => AccountPnl::summarize($accounts),
         ]);
     }
 

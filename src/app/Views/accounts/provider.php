@@ -7,6 +7,7 @@ require __DIR__ . '/../layout/header.php';
     <div class="month-head">
         <h1><?= e($provider) ?></h1>
         <a class="btn btn-sm" href="<?= url('/accounts') ?>">&lsaquo; All accounts</a>
+        <a class="btn btn-sm" href="<?= url('/accounts/pnl') ?>">P&amp;L list</a>
     </div>
     <span class="muted">
         <?= count($accounts) ?> account<?= count($accounts) === 1 ? '' : 's' ?> &middot;

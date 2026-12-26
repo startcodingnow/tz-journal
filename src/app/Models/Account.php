@@ -35,6 +35,10 @@ class Account
                     a.currency, a.created_at,
                     COUNT(t.id) AS trades,
                     COALESCE(SUM(t.net_pnl), 0) AS net_pnl,
+                    COALESCE(SUM(t.gross_pnl), 0) AS gross_pnl,
+                    COALESCE(SUM(t.commission), 0) AS commission,
+                    COALESCE(SUM(CASE WHEN t.net_pnl > 0 THEN 1 ELSE 0 END), 0) AS wins,
+                    COALESCE(SUM(CASE WHEN t.net_pnl < 0 THEN 1 ELSE 0 END), 0) AS losses,
                     (SELECT COALESCE(SUM(CASE WHEN atr.direction = \'deposit\' THEN atr.amount ELSE -atr.amount END), 0)
                      FROM account_transfers atr
                      WHERE atr.account_id = a.id
@@ -52,7 +56,7 @@ class Account
             $sql .= ' AND a.provider = ?';
             $params[] = $provider;
         }
-        $sql .= ' GROUP BY a.id ORDER BY a.name';
+        $sql .= ' GROUP BY a.id ORDER BY a.is_active DESC, a.provider, a.name';
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll();

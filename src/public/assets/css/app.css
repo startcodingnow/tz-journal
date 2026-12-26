@@ -348,6 +348,14 @@ input[type="date"]::-moz-calendar-picker-indicator:hover { opacity: 1; }
 .p-net { font-size: 24px; font-weight: 700; margin-top: auto; font-variant-numeric: tabular-nums; }
 .p-arrow { position: absolute; top: 20px; right: 20px; color: var(--muted); font-size: 20px; }
 .account-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 18px; }
+.chip-archived { border-style: dashed; margin-left: 6px; padding: 1px 8px; font-size: 11.5px; }
+.accounts-pnl-table tfoot td {
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
+    background: var(--panel-2);
+    font-weight: 700;
+}
+.accounts-pnl-table tbody tr.row-archived .acct-name { color: var(--muted); }
 
 /* Clickable table rows (trades list): pointer + hover affordance. */
 tr[data-href] { cursor: pointer; }

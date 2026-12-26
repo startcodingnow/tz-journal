@@ -1,0 +1,142 @@
+<?php
+$title = 'Accounts P&L';
+$u = require_login();
+require __DIR__ . '/../layout/header.php';
+$shownAccounts = count($accounts);
+$shownLabel = $shownAccounts . ' account' . ($shownAccounts === 1 ? '' : 's');
+$winRate = static fn (array $a): string => ($rate = \App\Services\AccountPnl::winRate($a)) !== null ? e((string)$rate) . '%' : '&mdash;';
+?>
+<div class="page-head">
+    <div class="month-head">
+        <h1>Accounts P&amp;L</h1>
+        <a class="btn btn-sm" href="<?= url('/accounts') ?>">&lsaquo; Accounts overview</a>
+    </div>
+    <span class="muted">All-time realized journal P&amp;L &middot; USD</span>
+</div>
+
+<section class="card" style="margin-bottom: 18px;">
+    <form method="get" action="<?= url('/accounts/pnl') ?>" class="toolbar card-body" style="margin-bottom: 0;">
+        <label class="field" style="margin-bottom: 0;">
+            <span>Account status <?= info_tip('Checked hides archived accounts from the list and totals. Unchecked includes every account, active and archived.', 'below') ?></span>
+            <span style="display: inline-flex; align-items: center; gap: 8px; padding-top: 7px; flex-wrap: wrap;">
+                <input type="hidden" name="active" value="0">
+                <input type="checkbox" name="active" value="1" <?= $activeOnly ? 'checked' : '' ?>
+                       onchange="this.form.submit()" style="width: auto;">
+                <span class="muted small">Only active accounts &mdash; archived included when unchecked</span>
+            </span>
+        </label>
+        <button type="submit" class="btn btn-sm">Apply</button>
+    </form>
+</section>
+
+<div class="totals-bar">
+    <div class="totals-item">
+        <span class="t-label">Accounts shown</span>
+        <span class="t-value"><?= (int)$summary['accounts'] ?></span>
+        <span class="t-sub">
+            <?= (int)$summary['active'] ?> active
+            <?php if ((int)$summary['archived'] > 0): ?> &middot; <?= (int)$summary['archived'] ?> archived included<?php endif; ?>
+        </span>
+    </div>
+    <div class="totals-item">
+        <span class="t-label">Closed trades</span>
+        <span class="t-value"><?= (int)$summary['trades'] ?></span>
+        <span class="t-sub"><?= (int)$summary['wins'] ?>W / <?= (int)$summary['losses'] ?>L<?= $summary['win_rate'] !== null ? ' &middot; ' . e((string)$summary['win_rate']) . '% win rate' : '' ?></span>
+    </div>
+    <div class="totals-item">
+        <span class="t-label">Net P&amp;L</span>
+        <span class="t-value <?= pnl_class((float)$summary['net_pnl']) ?>"><?= fmt_money($summary['net_pnl']) ?></span>
+        <span class="t-sub">after commissions</span>
+    </div>
+    <div class="totals-item">
+        <span class="t-label">Gross P&amp;L</span>
+        <span class="t-value <?= pnl_class((float)$summary['gross_pnl']) ?>"><?= fmt_money($summary['gross_pnl']) ?></span>
+        <span class="t-sub">before commissions</span>
+    </div>
+    <div class="totals-item">
+        <span class="t-label">Commissions</span>
+        <span class="t-value"><?= fmt_money($summary['commission']) ?></span>
+        <span class="t-sub">paid on closed trades</span>
+    </div>
+    <div class="totals-item">
+        <span class="t-label">Packages P&amp;L</span>
+        <span class="t-value <?= pnl_class((float)$summary['packages_net']) ?>"><?= fmt_money($summary['packages_net']) ?></span>
+        <span class="t-sub">tracked separately (Charts)</span>
+    </div>
+</div>
+
+<section class="card">
+    <div class="card-head">
+        <h2>All accounts (<?= $shownAccounts ?>)</h2>
+        <span class="muted small">All-time closed journal trades &middot; packages not included in net</span>
+    </div>
+    <?php if ($accounts): ?>
+        <div class="table-scroll">
+            <table class="table accounts-pnl-table">
+                <thead>
+                <tr>
+                    <th>Account</th>
+                    <th>Provider</th>
+                    <th>Broker account</th>
+                    <th class="num">Closed</th>
+                    <th class="num">W / L</th>
+                    <th class="num">Win rate</th>
+                    <th class="num">Gross P&amp;L</th>
+                    <th class="num">Commissions</th>
+                    <th class="num">Net P&amp;L</th>
+                    <th class="num">Packages P&amp;L</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($accounts as $a): ?>
+                    <?php
+                    $isArchived = (int)$a['is_active'] === 0;
+                    $providerUrl = url('/accounts/' . rawurlencode((string)$a['provider']) . ($isArchived ? '?archived=1' : ''));
+                    ?>
+                    <tr class="<?= $isArchived ? 'row-archived' : '' ?>">
+                        <td>
+                            <a class="acct-name" href="<?= e($providerUrl) ?>"><?= e($a['name']) ?></a>
+                            <?php if ($isArchived): ?><span class="chip chip-archived">archived</span><?php endif; ?>
+                        </td>
+                        <td>
+                            <a href="<?= e($providerUrl) ?>"><?= e($a['provider']) ?></a>
+                        </td>
+                        <td class="mono small"><?= e($a['broker_account_number']) ?></td>
+                        <td class="num"><?= (int)$a['trades'] ?></td>
+                        <td class="num"><?= (int)$a['wins'] ?> / <?= (int)$a['losses'] ?></td>
+                        <td class="num"><?= $winRate($a) ?></td>
+                        <td class="num <?= pnl_class((float)$a['gross_pnl']) ?>"><?= fmt_money($a['gross_pnl']) ?></td>
+                        <td class="num"><?= fmt_money($a['commission']) ?></td>
+                        <td class="num <?= pnl_class((float)$a['net_pnl']) ?>"><strong><?= fmt_money($a['net_pnl']) ?></strong></td>
+                        <td class="num <?= pnl_class((float)$a['packages_net']) ?>">
+                            <?= (int)$a['packages_n'] > 0 ? fmt_money($a['packages_net']) : '<span class="muted">&mdash;</span>' ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+                <tfoot>
+                <tr>
+                    <td colspan="3">Total &mdash; <?= e($shownLabel) ?></td>
+                    <td class="num"><?= (int)$summary['trades'] ?></td>
+                    <td class="num"><?= (int)$summary['wins'] ?> / <?= (int)$summary['losses'] ?></td>
+                    <td class="num"><?= $summary['win_rate'] !== null ? e((string)$summary['win_rate']) . '%' : '&mdash;' ?></td>
+                    <td class="num <?= pnl_class((float)$summary['gross_pnl']) ?>"><?= fmt_money($summary['gross_pnl']) ?></td>
+                    <td class="num"><?= fmt_money($summary['commission']) ?></td>
+                    <td class="num <?= pnl_class((float)$summary['net_pnl']) ?>"><strong><?= fmt_money($summary['net_pnl']) ?></strong></td>
+                    <td class="num <?= pnl_class((float)$summary['packages_net']) ?>"><?= fmt_money($summary['packages_net']) ?></td>
+                </tr>
+                </tfoot>
+            </table>
+        </div>
+    <?php else: ?>
+        <div class="empty" style="margin: 0; border: 0;">
+            <strong>No accounts to show.</strong><br>
+            <?php if ($activeOnly): ?>
+                No active accounts &mdash; uncheck &ldquo;Only active accounts&rdquo; to include archived ones.
+            <?php else: ?>
+                <a href="<?= url('/accounts') ?>">Create an account</a> or import a NinjaTrader export first.
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+</section>
+<?php require __DIR__ . '/../layout/footer.php'; ?>
