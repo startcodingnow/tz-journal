@@ -356,6 +356,15 @@ input[type="date"]::-moz-calendar-picker-indicator:hover { opacity: 1; }
     font-weight: 700;
 }
 .accounts-pnl-table tbody tr.row-archived .acct-name { color: var(--muted); }
+.status-chip {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase;
+    border: 1px solid var(--border); color: var(--muted); vertical-align: middle;
+}
+.status-chip.st-active { color: var(--accent); border-color: rgba(34, 197, 94, .35); background: var(--accent-soft); }
+.status-chip.st-passed { color: var(--blue); border-color: rgba(79, 140, 255, .35); background: rgba(79, 140, 255, .12); }
+.status-chip.st-breached { color: var(--red); border-color: rgba(240, 82, 79, .35); background: var(--red-soft); }
+.status-chip.st-closed { color: var(--muted); border-style: dashed; }
 .provider-order-list { display: flex; flex-wrap: wrap; gap: 10px; }
 .provider-order-item {
     display: inline-flex; align-items: center; gap: 8px;

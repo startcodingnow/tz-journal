@@ -41,10 +41,11 @@ class Account
      * @return array<int, array<string, mixed>>
      */
     public static function withStats(int $userId, ?string $provider = null, bool $includeInactive = false): array
-    {        $sql = 'SELECT a.id, a.name, a.provider, a.broker_account_number, a.commission_mode,
-                    a.is_active,
+    {
+        $sql = 'SELECT a.id, a.name, a.provider, a.broker_account_number, a.commission_mode,
+                    a.is_active, a.account_type, a.account_status,
                     a.extra_fee_per_side,
-                    a.daily_loss_limit, a.max_drawdown_limit,
+                    a.daily_loss_limit, a.minimum_balance,
                     a.starting_balance, a.funded_at,
                     a.currency, a.created_at,
                     COUNT(t.id) AS trades,
@@ -83,7 +84,7 @@ class Account
      */
     public static function withDailyLimits(int $userId, int|array $accountId = 0): array
     {
-        $sql = 'SELECT id, name, daily_loss_limit FROM accounts
+        $sql = 'SELECT id, name, daily_loss_limit, minimum_balance FROM accounts
                 WHERE user_id = ? AND is_active = 1 AND daily_loss_limit IS NOT NULL';
         $params = [$userId];
         $ids = is_array($accountId) ? array_values(array_filter(array_map('intval', $accountId))) : ((int)$accountId > 0 ? [(int)$accountId] : []);
@@ -143,18 +144,22 @@ class Account
         string $name,
         string $commissionMode,
         ?float $dailyLossLimit = null,
-        ?float $maxDrawdownLimit = null,
+        ?float $minimumBalance = null,
         ?float $startingBalance = null,
         ?string $fundedAt = null,
-        ?float $extraFeePerSide = null
+        ?float $extraFeePerSide = null,
+        ?string $accountType = null,
+        string $accountStatus = 'active'
     ): void {
         db()->prepare(
             'UPDATE accounts
-             SET name = ?, commission_mode = ?, daily_loss_limit = ?, max_drawdown_limit = ?,
+             SET name = ?, account_type = ?, account_status = ?, commission_mode = ?,
+                 daily_loss_limit = ?, minimum_balance = ?,
                  starting_balance = ?, funded_at = ?, extra_fee_per_side = ?
              WHERE id = ? AND user_id = ?'
         )->execute([
-            $name, $commissionMode, $dailyLossLimit, $maxDrawdownLimit,
+            $name, $accountType !== '' ? $accountType : null, $accountStatus, $commissionMode,
+            $dailyLossLimit, $minimumBalance,
             $startingBalance, $fundedAt, $extraFeePerSide, $id, $userId,
         ]);
     }

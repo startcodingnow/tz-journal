@@ -208,13 +208,23 @@ class AccountController
 
         $name = trim((string)($_POST['name'] ?? ''));
         $mode = ($_POST['commission_mode'] ?? '') === 'round_turn_once' ? 'round_turn_once' : 'per_execution';
+        $accountType = trim((string)($_POST['account_type'] ?? ''));
+        if (mb_strlen($accountType) > 80) {
+            flash('error', 'Account type / plan must be 80 characters or fewer.');
+            $this->backTo($account);
+        }
+        $accountStatus = (string)($_POST['account_status'] ?? 'active');
+        if (!in_array($accountStatus, ['active', 'passed', 'breached', 'closed'], true)) {
+            flash('error', 'Unknown account status.');
+            $this->backTo($account);
+        }
 
         $dailyLimit = $this->optionalLimit((string)($_POST['daily_loss_limit'] ?? ''), $account);
-        $maxDdLimit = $this->optionalLimit((string)($_POST['max_drawdown_limit'] ?? ''), $account);
+        $minimumBalance = $this->optionalLimit((string)($_POST['minimum_balance'] ?? ''), $account);
         $startingBalance = $this->optionalLimit((string)($_POST['starting_balance'] ?? ''), $account);
         $extraFeePerSide = $this->optionalLimit((string)($_POST['extra_fee_per_side'] ?? ''), $account);
-        if ($dailyLimit === 'error' || $maxDdLimit === 'error' || $startingBalance === 'error' || $extraFeePerSide === 'error') {
-            flash('error', 'Limits, starting balance and additional fee must be non-negative numbers (or empty).');
+        if ($dailyLimit === 'error' || $minimumBalance === 'error' || $startingBalance === 'error' || $extraFeePerSide === 'error') {
+            flash('error', 'Limits, minimum balance, starting balance and additional fee must be non-negative numbers (or empty).');
             $this->backTo($account);
         }
 
@@ -239,11 +249,17 @@ class AccountController
             $name,
             $mode,
             $dailyLimit,
-            $maxDdLimit,
+            $minimumBalance,
             $startingBalance,
             $fundedAt,
-            $extraFeePerSide
+            $extraFeePerSide,
+            $accountType,
+            $accountStatus
         );
+        // Passed/breached/closed accounts stop trading: hide from active lists.
+        if ($accountStatus !== 'active') {
+            Account::setActive($userId, (int)$account['id'], false);
+        }
         flash('success', 'Account updated.');
         $this->backTo($account);
     }

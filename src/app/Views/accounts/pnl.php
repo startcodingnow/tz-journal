@@ -134,6 +134,8 @@ $hasCustomOrder = !empty($hasCustomOrder);
                     <th>Account</th>
                     <th>Provider</th>
                     <th>Broker account</th>
+                    <th class="num">DLL <?= info_tip('Daily Loss Limit — maximum loss allowed in one trading session. Hitting it is normally a soft breach: trading pauses until the next session, not an account failure.', 'below') ?></th>
+                    <th class="num">Min balance <?= info_tip('Minimum Balance (MB) — current minimum balance floor for the account. Trailing floors move up as profits set new highs; update from the prop dashboard when it changes.', 'below') ?></th>
                     <th class="num">Closed</th>
                     <th class="num">W / L <?= info_tip('Winning vs losing closed trades in this account: a trade with net P&L above $0 is a win, below $0 a loss; breakeven trades count in neither.', 'below') ?></th>
                     <th class="num">Win rate</th>
@@ -152,12 +154,22 @@ $hasCustomOrder = !empty($hasCustomOrder);
                     <tr class="<?= $isArchived ? 'row-archived' : '' ?>">
                         <td>
                             <a class="acct-name" href="<?= e($providerUrl) ?>"><?= e($a['name']) ?></a>
-                            <?php if ($isArchived): ?><span class="chip chip-archived">archived</span><?php endif; ?>
+                            <?php $acctStatus = (string)($a['account_status'] ?? 'active'); ?>
+                            <?php if ($acctStatus !== 'active'): ?>
+                                <?= acct_status_chip($acctStatus) ?>
+                            <?php elseif ($isArchived): ?>
+                                <span class="chip chip-archived">archived</span>
+                            <?php endif; ?>
+                            <?php if (($a['account_type'] ?? '') !== ''): ?>
+                                <div class="muted small"><?= e($a['account_type']) ?></div>
+                            <?php endif; ?>
                         </td>
                         <td>
                             <a href="<?= e($providerUrl) ?>"><?= e($a['provider']) ?></a>
                         </td>
                         <td class="mono small"><?= e($a['broker_account_number']) ?></td>
+                        <td class="num"><?= ($a['daily_loss_limit'] ?? null) !== null ? fmt_money($a['daily_loss_limit']) : '<span class="muted">&mdash;</span>' ?></td>
+                        <td class="num"><?= ($a['minimum_balance'] ?? null) !== null ? fmt_money($a['minimum_balance']) : '<span class="muted">&mdash;</span>' ?></td>
                         <td class="num"><?= (int)$a['trades'] ?></td>
                         <td class="num"><?= (int)$a['wins'] ?> / <?= (int)$a['losses'] ?></td>
                         <td class="num"><?= $winRate($a) ?></td>
@@ -172,7 +184,7 @@ $hasCustomOrder = !empty($hasCustomOrder);
                 </tbody>
                 <tfoot>
                 <tr>
-                    <td colspan="3">Total &mdash; <?= e($shownLabel) ?></td>
+                    <td colspan="5">Total &mdash; <?= e($shownLabel) ?></td>
                     <td class="num"><?= (int)$summary['trades'] ?></td>
                     <td class="num"><?= (int)$summary['wins'] ?> / <?= (int)$summary['losses'] ?></td>
                     <td class="num"><?= $summary['win_rate'] !== null ? e((string)$summary['win_rate']) . '%' : '&mdash;' ?></td>

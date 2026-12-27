@@ -20,6 +20,7 @@
                         <h2><?= e($a['name']) ?></h2>
                         <span style="display: flex; align-items: center; gap: 8px;">
                             <span class="chip">archived</span>
+                            <?= acct_status_chip((string)($a['account_status'] ?? 'active')) ?>
                             <form method="post" action="<?= url('/accounts/' . (int)$a['id'] . '/toggle-active') ?>">
                                 <?= csrf_field() ?>
                                 <button type="submit" class="btn btn-sm btn-primary">Restore</button>
@@ -32,6 +33,24 @@
                                 <span class="muted small">Broker account</span>
                                 <div class="mono small"><?= e($a['broker_account_number']) ?></div>
                             </div>
+                            <?php if (($a['account_type'] ?? '') !== ''): ?>
+                                <div>
+                                    <span class="muted small">Account type</span>
+                                    <div class="small"><?= e($a['account_type']) ?></div>
+                                </div>
+                            <?php endif; ?>
+                            <?php if ($a['daily_loss_limit'] !== null): ?>
+                                <div>
+                                    <span class="muted small">DLL</span>
+                                    <div class="mono small"><?= fmt_money($a['daily_loss_limit']) ?></div>
+                                </div>
+                            <?php endif; ?>
+                            <?php if (($a['minimum_balance'] ?? null) !== null): ?>
+                                <div>
+                                    <span class="muted small">Min balance (MB)</span>
+                                    <div class="mono small"><?= fmt_money($a['minimum_balance']) ?></div>
+                                </div>
+                            <?php endif; ?>
                             <div>
                                 <span class="muted small">Journal P&amp;L</span>
                                 <div class="mono small <?= pnl_class((float)$a['net_pnl']) ?>"><?= fmt_money($a['net_pnl']) ?></div>

@@ -202,6 +202,7 @@ class DashboardController
                 $limitRows[] = [
                     'name' => $la['name'],
                     'limit' => $limit,
+                    'minimum_balance' => $la['minimum_balance'] !== null ? (float)$la['minimum_balance'] : null,
                     'today_net' => $net,
                     'used_pct' => $usedPct,
                     'breached' => $limit > 0 && $net <= -$limit,

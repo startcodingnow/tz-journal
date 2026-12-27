@@ -8,6 +8,7 @@ $acctAllInFee = $acctBaseFee + 0.55;
                 <h2><?= e($a['name']) ?></h2>
                 <span style="display: flex; align-items: center; gap: 8px;">
                     <span class="chip"><?= e($a['provider']) ?></span>
+                    <?php if (($a['account_status'] ?? 'active') !== 'active'): ?><?= acct_status_chip((string)$a['account_status']) ?><?php endif; ?>
                     <form method="post" action="<?= url('/accounts/' . (int)$a['id'] . '/toggle-active') ?>">
                         <?= csrf_field() ?>
                         <button type="submit" class="btn btn-sm" title="Hide this account from lists and the dashboard">Archive</button>
@@ -20,6 +21,22 @@ $acctAllInFee = $acctBaseFee + 0.55;
                         <span class="muted small">Broker account <?= info_tip('The account number as reported by your broker or platform exports.', 'below') ?></span>
                         <div class="mono small"><?= e($a['broker_account_number']) ?></div>
                     </div>
+                    <?php if (($a['account_type'] ?? '') !== ''): ?>
+                        <div>
+                            <span class="muted small">Account type</span>
+                            <div class="small"><?= e($a['account_type']) ?></div>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (strcasecmp((string)$a['provider'], 'NinjaTrader') !== 0): ?>
+                        <div>
+                            <span class="muted small">Daily loss limit (DLL) <?= info_tip('Daily Loss Limit — maximum loss allowed in one trading session.', 'below') ?></span>
+                            <div class="mono small"><?= $a['daily_loss_limit'] !== null ? fmt_money($a['daily_loss_limit']) : '&mdash;' ?></div>
+                        </div>
+                        <div>
+                            <span class="muted small">Min balance (MB) <?= info_tip('Minimum Balance — current account floor. Trailing accounts move it up as profits set new highs; update it from your prop dashboard when it changes.', 'below') ?></span>
+                            <div class="mono small"><?= $a['minimum_balance'] !== null ? fmt_money($a['minimum_balance']) : '&mdash;' ?></div>
+                        </div>
+                    <?php endif; ?>
                     <div>
                         <span class="muted small">Journal P&amp;L <?= info_tip('Realized net of journal trades (executions-grid imports + manual entries). NinjaTrader chart packages are tracked separately.', 'below') ?></span>
                         <div class="mono small <?= pnl_class((float)$a['net_pnl']) ?>"><?= fmt_money($a['net_pnl']) ?></div>
@@ -47,6 +64,19 @@ $acctAllInFee = $acctBaseFee + 0.55;
                         <input type="text" name="name" value="<?= e($a['name']) ?>" required maxlength="100">
                     </label>
                     <label class="field">
+                        <span>Account type / plan <?= info_tip('Prop firm plan/account type, e.g. LucidFlex 50K Evaluation or Tradeify Select 50K Evaluation. When a Lucid evaluation (LFE…) passes, the new funded account (LFF…) is a separate account with a fresh initial balance.', 'below') ?></span>
+                        <input type="text" name="account_type" value="<?= e($a['account_type'] ?? '') ?>" maxlength="80"
+                               placeholder="e.g. LucidFlex 50K Evaluation">
+                    </label>
+                    <label class="field">
+                        <span>Status <?= info_tip('Active = trading. Passed = evaluation passed (the funded account LFF… is separate and resets to the initial balance). Breached = hard drawdown breach. Closed = retired. Passed/breached/closed accounts are archived automatically.', 'below') ?></span>
+                        <select name="account_status">
+                            <?php foreach (['active' => 'Active', 'passed' => 'Passed evaluation', 'breached' => 'Breached', 'closed' => 'Closed'] as $statusKey => $statusLabel): ?>
+                                <option value="<?= e($statusKey) ?>" <?= ($a['account_status'] ?? 'active') === $statusKey ? 'selected' : '' ?>><?= e($statusLabel) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label class="field">
                         <span>Commission mode</span>
                         <select name="commission_mode">
                             <option value="per_execution" <?= $a['commission_mode'] === 'per_execution' ? 'selected' : '' ?>>Per fill (sum entry + exit)</option>
@@ -60,25 +90,25 @@ $acctAllInFee = $acctBaseFee + 0.55;
                                placeholder="e.g. 0.55">
                     </label>
                     <label class="field">
-                        <span>Daily loss limit (USD, optional)</span>
+                        <span>Daily loss limit (DLL, optional) <?= info_tip('Daily Loss Limit — maximum loss allowed in one trading session. Hitting it is normally a soft breach (trading pauses until the next session), not an account failure.', 'below') ?></span>
                         <input type="number" name="daily_loss_limit" min="0" step="0.01"
                                value="<?= $a['daily_loss_limit'] !== null ? e(rtrim(rtrim(sprintf('%.2F', (float)$a['daily_loss_limit']), '0'), '.')) : '' ?>"
-                               placeholder="e.g. 500">
+                               placeholder="e.g. 600">
                     </label>
                     <label class="field">
-                        <span>Max drawdown limit (optional)</span>
-                        <input type="number" name="max_drawdown_limit" min="0" step="0.01"
-                               value="<?= $a['max_drawdown_limit'] !== null ? e(rtrim(rtrim(sprintf('%.2F', (float)$a['max_drawdown_limit']), '0'), '.')) : '' ?>"
-                               placeholder="e.g. 2000">
+                        <span>Minimum balance (MB, optional) <?= info_tip('Minimum Balance — the current minimum balance floor for this account. Trailing accounts move it up as profits set new highs; update it from your prop dashboard when it changes.', 'below') ?></span>
+                        <input type="number" name="minimum_balance" min="0" step="0.01"
+                               value="<?= $a['minimum_balance'] !== null ? e(rtrim(rtrim(sprintf('%.2F', (float)$a['minimum_balance']), '0'), '.')) : '' ?>"
+                               placeholder="e.g. 48000">
                     </label>
                     <label class="field">
-                        <span>Starting balance (optional)</span>
+                        <span>Starting balance (optional) <?= info_tip('The initial balance of this account. A funded account created after passing an evaluation starts over at its initial balance (e.g. $50,000 for LucidFlex 50K), not at the evaluation ending balance.', 'below') ?></span>
                         <input type="number" name="starting_balance" min="0" step="0.01"
                                value="<?= $a['starting_balance'] !== null ? e(rtrim(rtrim(sprintf('%.2F', (float)$a['starting_balance']), '0'), '.')) : '' ?>"
-                               placeholder="e.g. 2000">
+                               placeholder="e.g. 50000">
                     </label>
                     <label class="field">
-                        <span>Funded on (optional)</span>
+                        <span>Funded on (optional) <?= info_tip('For funded accounts, the date the funded account started (a new account after passing an evaluation starts on its own date).', 'below') ?></span>
                         <input type="date" name="funded_at" value="<?= $a['funded_at'] !== null ? e((string)$a['funded_at']) : '' ?>">
                     </label>
                     <button type="submit" class="btn">Save</button>

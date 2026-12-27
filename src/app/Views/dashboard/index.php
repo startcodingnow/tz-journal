@@ -177,6 +177,9 @@ require __DIR__ . '/../layout/header.php';
                     <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
                         <span><?= e($lr['name']) ?>
                             <?php if ($lr['breached']): ?><span class="side side-short">limit breached</span><?php endif; ?>
+                            <?php if (($lr['minimum_balance'] ?? null) !== null): ?>
+                                <span class="muted small">&middot; MB <?= fmt_money($lr['minimum_balance']) ?></span>
+                            <?php endif; ?>
                         </span>
                         <span class="mono small <?= pnl_class((float)$lr['today_net']) ?>">
                             today <?= fmt_money($lr['today_net']) ?> / limit $<?= e(number_format($lr['limit'], 2)) ?>

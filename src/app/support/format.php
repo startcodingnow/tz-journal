@@ -70,6 +70,14 @@ function info_tip(string $text, string $position = 'above'): string
     return '<span class="' . $class . '" data-tip="' . e($text) . '">i</span>';
 }
 
+/** Human-readable status chip for a prop/journal account. */
+function acct_status_chip(string $status): string
+{
+    $labels = ['active', 'passed', 'breached', 'closed'];
+    $status = in_array($status, $labels, true) ? $status : 'active';
+    return '<span class="status-chip st-' . $status . '">' . e($status) . '</span>';
+}
+
 /** Validate a password against the policy. Returns an array of error messages (empty = valid). */
 
 /** Human-readable duration from seconds: 45s, 12m 30s, 3h 05m, 2d 4h. */
