@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Services\NinjaTraderImporter;
 use App\Services\OrdersImporter;
+use App\Services\PropEvaluation;
 use App\Services\SessionBarsImporter;
 use App\Services\TradePackageImporter;
 
@@ -77,6 +78,16 @@ class ImportController
         } catch (\Throwable $e) {
             $this->jsonFail('Import failed: ' . $e->getMessage());
         }
+
+        $passed = PropEvaluation::applyForUser((int)$user['id']);
+        $summary['evaluation_passed'] = array_map(
+            static fn (array $p): array => [
+                'name' => $p['name'],
+                'target' => $p['target'],
+                'net_pnl' => $p['net_pnl'],
+            ],
+            $passed
+        );
 
         echo json_encode(['ok' => true] + $summary);
         exit;

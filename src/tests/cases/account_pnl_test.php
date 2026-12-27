@@ -130,3 +130,12 @@ test('account P&L provider move swaps neighbors and respects boundaries', functi
     expect_eq(AccountPnl::moveProvider($order, 'Tradeify', 'down'), $order, 'bottom provider cannot move down');
     expect_eq(AccountPnl::moveProvider($order, 'Missing', 'up'), $order, 'unknown provider ignored');
 });
+
+test('prop evaluation pass threshold: exact target passes, below/disabled does not', function () {
+    expect_true(\App\Services\PropEvaluation::isPassed(3000.0, 3000.0), 'exact target passes');
+    expect_true(\App\Services\PropEvaluation::isPassed(3000.01, 3000.0), 'above target passes');
+    expect_true(\App\Services\PropEvaluation::isPassed(2400.0, 2400.0), 'works for other targets');
+    expect_false(\App\Services\PropEvaluation::isPassed(2999.99, 3000.0), 'below target does not pass');
+    expect_false(\App\Services\PropEvaluation::isPassed(5000.0, null), 'no target disables automation');
+    expect_false(\App\Services\PropEvaluation::isPassed(5000.0, 0.0), 'zero target disabled');
+});

@@ -51,6 +51,12 @@
                                     <div class="mono small"><?= fmt_money($a['minimum_balance']) ?></div>
                                 </div>
                             <?php endif; ?>
+                            <?php if (($a['evaluation_profit_target'] ?? null) !== null): ?>
+                                <div>
+                                    <span class="muted small">Eval target</span>
+                                    <div class="mono small"><?= fmt_money($a['evaluation_profit_target']) ?></div>
+                                </div>
+                            <?php endif; ?>
                             <div>
                                 <span class="muted small">Journal P&amp;L</span>
                                 <div class="mono small <?= pnl_class((float)$a['net_pnl']) ?>"><?= fmt_money($a['net_pnl']) ?></div>

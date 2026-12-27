@@ -9,6 +9,7 @@ use App\Models\AccountTransfer;
 use App\Models\Journal;
 use App\Models\ProviderOrder;
 use App\Services\AccountPnl;
+use App\Services\PropEvaluation;
 use App\Services\Twr;
 
 class AccountController
@@ -221,10 +222,11 @@ class AccountController
 
         $dailyLimit = $this->optionalLimit((string)($_POST['daily_loss_limit'] ?? ''), $account);
         $minimumBalance = $this->optionalLimit((string)($_POST['minimum_balance'] ?? ''), $account);
+        $evaluationTarget = $this->optionalLimit((string)($_POST['evaluation_profit_target'] ?? ''), $account);
         $startingBalance = $this->optionalLimit((string)($_POST['starting_balance'] ?? ''), $account);
         $extraFeePerSide = $this->optionalLimit((string)($_POST['extra_fee_per_side'] ?? ''), $account);
-        if ($dailyLimit === 'error' || $minimumBalance === 'error' || $startingBalance === 'error' || $extraFeePerSide === 'error') {
-            flash('error', 'Limits, minimum balance, starting balance and additional fee must be non-negative numbers (or empty).');
+        if ($dailyLimit === 'error' || $minimumBalance === 'error' || $evaluationTarget === 'error' || $startingBalance === 'error' || $extraFeePerSide === 'error') {
+            flash('error', 'Limits, minimum balance, evaluation target, starting balance and additional fee must be non-negative numbers (or empty).');
             $this->backTo($account);
         }
 
@@ -253,6 +255,7 @@ class AccountController
             $startingBalance,
             $fundedAt,
             $extraFeePerSide,
+            $evaluationTarget,
             $accountType,
             $accountStatus
         );
@@ -261,6 +264,10 @@ class AccountController
             Account::setActive($userId, (int)$account['id'], false);
         }
         flash('success', 'Account updated.');
+        foreach (PropEvaluation::applyForUser($userId) as $passed) {
+            flash('success', 'Evaluation passed: "' . $passed['name'] . '" reached '
+                . fmt_money($passed['target']) . ' profit — marked Passed evaluation and archived.');
+        }
         $this->backTo($account);
     }
 

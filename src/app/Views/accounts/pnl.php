@@ -160,8 +160,13 @@ $hasCustomOrder = !empty($hasCustomOrder);
                             <?php elseif ($isArchived): ?>
                                 <span class="chip chip-archived">archived</span>
                             <?php endif; ?>
-                            <?php if (($a['account_type'] ?? '') !== ''): ?>
-                                <div class="muted small"><?= e($a['account_type']) ?></div>
+                            <?php if (($a['account_type'] ?? '') !== '' || ($a['evaluation_profit_target'] ?? null) !== null): ?>
+                                <div class="muted small">
+                                    <?= e($a['account_type'] ?? '') ?>
+                                    <?php if (($a['evaluation_profit_target'] ?? null) !== null): ?>
+                                        <?= ($a['account_type'] ?? '') !== '' ? ' &middot; ' : '' ?>target <?= fmt_money($a['evaluation_profit_target']) ?>
+                                    <?php endif; ?>
+                                </div>
                             <?php endif; ?>
                         </td>
                         <td>

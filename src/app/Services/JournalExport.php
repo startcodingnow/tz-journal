@@ -40,7 +40,8 @@ class JournalExport
 
         $accounts = $fetch(
             'SELECT id, name, provider, broker_account_number, commission_mode, extra_fee_per_side,
-                    daily_loss_limit, minimum_balance, starting_balance, funded_at, currency,
+                    daily_loss_limit, minimum_balance, evaluation_profit_target,
+                    starting_balance, funded_at, currency,
                     is_active, account_type, account_status, created_at
              FROM accounts WHERE user_id = ? ORDER BY id',
             [$userId]

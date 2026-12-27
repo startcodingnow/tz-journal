@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   extra_fee_per_side DECIMAL(10, 2) NULL,
   daily_loss_limit DECIMAL(10, 2) NULL,
   minimum_balance DECIMAL(12, 2) NULL,
+  evaluation_profit_target DECIMAL(12, 2) NULL,
   starting_balance DECIMAL(12, 2) NULL,
   funded_at DATE NULL,
   currency CHAR(3) NOT NULL DEFAULT 'USD',

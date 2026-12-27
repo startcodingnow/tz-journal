@@ -10,6 +10,7 @@ use App\Models\Instrument;
 use App\Models\Tag;
 use App\Models\Trade;
 use App\Models\TradeScreenshot;
+use App\Services\PropEvaluation;
 
 class TradeController
 {
@@ -155,6 +156,7 @@ class TradeController
         $this->storeScreenshots($tradeId);
 
         flash('success', 'Trade added.');
+        $this->flashPassedEvaluations($userId);
         redirect('/trades/' . $tradeId);
     }
 
@@ -221,6 +223,7 @@ class TradeController
         $this->storeScreenshots((int)$trade['id']);
 
         flash('success', 'Trade updated.');
+        $this->flashPassedEvaluations($userId);
         redirect('/trades/' . (int)$trade['id']);
     }
 
@@ -262,6 +265,7 @@ class TradeController
 
         $imported = $trade['created_from'] === 'import';
         flash('success', 'Trade deleted.' . ($imported ? ' Its raw fills remain in the journal and will not be re-imported.' : ''));
+        $this->flashPassedEvaluations($userId);
         redirect('/trades');
     }
 
@@ -539,6 +543,15 @@ class TradeController
             return null;
         }
         return (float)$raw;
+    }
+
+    /** Notify when a trade mutation pushed an evaluation over its profit target. */
+    private function flashPassedEvaluations(int $userId): void
+    {
+        foreach (PropEvaluation::applyForUser($userId) as $passed) {
+            flash('success', 'Evaluation passed: "' . $passed['name'] . '" reached '
+                . fmt_money($passed['target']) . ' profit — marked Passed evaluation and archived.');
+        }
     }
 
     /** Move uploaded screenshot images into storage and register them. */

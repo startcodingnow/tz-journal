@@ -36,6 +36,10 @@ $acctAllInFee = $acctBaseFee + 0.55;
                             <span class="muted small">Min balance (MB) <?= info_tip('Minimum Balance — current account floor. Trailing accounts move it up as profits set new highs; update it from your prop dashboard when it changes.', 'below') ?></span>
                             <div class="mono small"><?= $a['minimum_balance'] !== null ? fmt_money($a['minimum_balance']) : '&mdash;' ?></div>
                         </div>
+                        <div>
+                            <span class="muted small">Eval target <?= info_tip('When closed-trade net P&L reaches this target, the account is marked Passed evaluation and archived automatically.', 'below') ?></span>
+                            <div class="mono small"><?= ($a['evaluation_profit_target'] ?? null) !== null ? fmt_money($a['evaluation_profit_target']) : '&mdash;' ?></div>
+                        </div>
                     <?php endif; ?>
                     <div>
                         <span class="muted small">Journal P&amp;L <?= info_tip('Realized net of journal trades (executions-grid imports + manual entries). NinjaTrader chart packages are tracked separately.', 'below') ?></span>
@@ -100,6 +104,12 @@ $acctAllInFee = $acctBaseFee + 0.55;
                         <input type="number" name="minimum_balance" min="0" step="0.01"
                                value="<?= $a['minimum_balance'] !== null ? e(rtrim(rtrim(sprintf('%.2F', (float)$a['minimum_balance']), '0'), '.')) : '' ?>"
                                placeholder="e.g. 48000">
+                    </label>
+                    <label class="field">
+                        <span>Evaluation profit target (optional) <?= info_tip('Auto-pass threshold for an evaluation account. When closed-trade net P&L reaches this amount (e.g. $3,000 for a 50K LucidFlex / Tradeify Select evaluation), the account is marked Passed evaluation and archived automatically. Leave empty to disable automation.', 'below') ?></span>
+                        <input type="number" name="evaluation_profit_target" min="0" step="0.01"
+                               value="<?= ($a['evaluation_profit_target'] ?? null) !== null ? e(rtrim(rtrim(sprintf('%.2F', (float)$a['evaluation_profit_target']), '0'), '.')) : '' ?>"
+                               placeholder="e.g. 3000">
                     </label>
                     <label class="field">
                         <span>Starting balance (optional) <?= info_tip('The initial balance of this account. A funded account created after passing an evaluation starts over at its initial balance (e.g. $50,000 for LucidFlex 50K), not at the evaluation ending balance.', 'below') ?></span>

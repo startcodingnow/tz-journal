@@ -46,6 +46,7 @@ class Account
                     a.is_active, a.account_type, a.account_status,
                     a.extra_fee_per_side,
                     a.daily_loss_limit, a.minimum_balance,
+                    a.evaluation_profit_target,
                     a.starting_balance, a.funded_at,
                     a.currency, a.created_at,
                     COUNT(t.id) AS trades,
@@ -148,18 +149,19 @@ class Account
         ?float $startingBalance = null,
         ?string $fundedAt = null,
         ?float $extraFeePerSide = null,
+        ?float $evaluationProfitTarget = null,
         ?string $accountType = null,
         string $accountStatus = 'active'
     ): void {
         db()->prepare(
             'UPDATE accounts
              SET name = ?, account_type = ?, account_status = ?, commission_mode = ?,
-                 daily_loss_limit = ?, minimum_balance = ?,
+                 daily_loss_limit = ?, minimum_balance = ?, evaluation_profit_target = ?,
                  starting_balance = ?, funded_at = ?, extra_fee_per_side = ?
              WHERE id = ? AND user_id = ?'
         )->execute([
             $name, $accountType !== '' ? $accountType : null, $accountStatus, $commissionMode,
-            $dailyLossLimit, $minimumBalance,
+            $dailyLossLimit, $minimumBalance, $evaluationProfitTarget,
             $startingBalance, $fundedAt, $extraFeePerSide, $id, $userId,
         ]);
     }

@@ -156,7 +156,7 @@ require __DIR__ . '/../layout/header.php';
 
     function runQueue(files, ignoredCount) {
         running = true;
-        var t = { read: 0, imported: 0, dup: 0, skip: 0, created: 0, updated: 0, open: 0, net: 0.0, failed: 0, accounts: [], errors: [] };
+        var t = { read: 0, imported: 0, dup: 0, skip: 0, created: 0, updated: 0, open: 0, net: 0.0, failed: 0, accounts: [], errors: [], passed: [] };
 
         result.innerHTML =
             '<div class="panel-ok"><strong><span id="dz-head">Importing ' + files.length +
@@ -211,6 +211,9 @@ require __DIR__ . '/../layout/header.php';
                         (data.errors || []).forEach(function (err) {
                             t.errors.push(esc(file.name) + ': ' + err);
                         });
+                        (data.evaluation_passed || []).forEach(function (p) {
+                            t.passed.push(p);
+                        });
                     })
                     .catch(function () {
                         li.className = 'q-err';
@@ -262,6 +265,14 @@ require __DIR__ . '/../layout/header.php';
             html += '<ul class="error-list">';
             t.errors.slice(0, 50).forEach(function (err) {
                 html += '<li>' + esc(err) + '</li>';
+            });
+            html += '</ul>';
+        }
+        if (t.passed.length) {
+            html += '<ul class="compact-list" style="margin-top: 12px;">';
+            t.passed.forEach(function (p) {
+                html += '<li><strong>' + esc(p.name) + '</strong> passed its evaluation (' +
+                    usd(p.net_pnl) + ' vs ' + usd(p.target) + ' target) &mdash; marked Passed evaluation and archived.</li>';
             });
             html += '</ul>';
         }
