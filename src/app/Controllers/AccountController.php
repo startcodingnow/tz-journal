@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\Account;
+use App\Models\AccountProviderOrder;
 use App\Models\AccountTransfer;
 use App\Models\Journal;
 use App\Models\ProviderOrder;
@@ -29,14 +30,60 @@ class AccountController
     public function pnl(): void
     {
         $user = require_login();
+        $userId = (int)$user['id'];
         $activeOnly = (string)($_GET['active'] ?? '1') !== '0';
-        $accounts = AccountPnl::sortAccounts(Account::withStats((int)$user['id'], null, !$activeOnly));
+
+        $allProviders = Account::providersForUser($userId);
+        $savedOrder = AccountProviderOrder::forUser($userId);
+        $providerOrder = AccountPnl::providerOrder($allProviders, $savedOrder);
+        $accounts = AccountPnl::sortAccounts(
+            Account::withStats($userId, null, !$activeOnly),
+            $providerOrder
+        );
 
         view('accounts/pnl', [
             'accounts' => $accounts,
             'activeOnly' => $activeOnly,
             'summary' => AccountPnl::summarize($accounts),
+            'providerOrder' => $providerOrder,
+            'hasCustomOrder' => $savedOrder !== [],
         ]);
+    }
+
+    /** Move a provider up/down or reset the Accounts P&L provider order. */
+    public function updateProviderOrder(): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $activeOnly = (string)($_POST['active'] ?? '1') !== '0';
+        $returnPath = '/accounts/pnl' . ($activeOnly ? '' : '?active=0');
+        $action = (string)($_POST['action'] ?? 'move');
+
+        if ($action === 'reset') {
+            AccountProviderOrder::reset($userId);
+            flash('success', 'Provider order reset to the default.');
+            redirect($returnPath);
+        }
+
+        $provider = trim((string)($_POST['provider'] ?? ''));
+        $direction = (string)($_POST['direction'] ?? '');
+        if ($action !== 'move' || $provider === '' || !in_array($direction, ['up', 'down'], true)) {
+            flash('error', 'Unknown provider order action.');
+            redirect($returnPath);
+        }
+
+        $current = AccountPnl::providerOrder(
+            Account::providersForUser($userId),
+            AccountProviderOrder::forUser($userId)
+        );
+        $next = AccountPnl::moveProvider($current, $provider, $direction);
+        if ($next !== $current) {
+            AccountProviderOrder::save($userId, $next);
+            flash('success', 'Provider order updated.');
+        }
+        redirect($returnPath);
     }
 
     /** Drill-down: all accounts of one provider (archived ones behind a toggle). */

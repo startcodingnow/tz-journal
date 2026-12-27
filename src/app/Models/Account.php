@@ -20,14 +20,28 @@ class Account
     }
 
     /**
+     * Distinct provider names for one user, including archived accounts.
+     *
+     * @return array<int, string>
+     */
+    public static function providersForUser(int $userId): array
+    {
+        $stmt = db()->prepare('SELECT DISTINCT provider FROM accounts WHERE user_id = ? ORDER BY provider');
+        $stmt->execute([$userId]);
+        return array_map(
+            static fn (mixed $provider): string => (string)$provider,
+            $stmt->fetchAll(\PDO::FETCH_COLUMN)
+        );
+    }
+
+    /**
      * Accounts (optionally of one provider) with per-account closed-trade stats.
      * With $includeInactive, archived accounts are returned too (is_active = 0).
      *
      * @return array<int, array<string, mixed>>
      */
     public static function withStats(int $userId, ?string $provider = null, bool $includeInactive = false): array
-    {
-        $sql = 'SELECT a.id, a.name, a.provider, a.broker_account_number, a.commission_mode,
+    {        $sql = 'SELECT a.id, a.name, a.provider, a.broker_account_number, a.commission_mode,
                     a.is_active,
                     a.extra_fee_per_side,
                     a.daily_loss_limit, a.max_drawdown_limit,

@@ -37,6 +37,16 @@ CREATE TABLE IF NOT EXISTS accounts (
   CONSTRAINT fk_accounts_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
+-- Per-user ordering of broker/prop providers on the Accounts P&L list.
+CREATE TABLE IF NOT EXISTS account_provider_order (
+  user_id INT UNSIGNED NOT NULL,
+  provider VARCHAR(50) NOT NULL,
+  sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, provider),
+  KEY idx_account_provider_order (user_id, sort_order),
+  CONSTRAINT fk_provider_order_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS instruments (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   symbol VARCHAR(20) NOT NULL,

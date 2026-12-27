@@ -59,8 +59,8 @@ test('account P&L row win rate uses all closed trades (breakeven included)', fun
     expect_null(AccountPnl::winRate(['trades' => 0, 'wins' => 0]), 'no closed trades');
 });
 
-test('account P&L list sorts NinjaTrader, Lucid, Tradeify, then other providers', function () {
-    $sorted = AccountPnl::sortAccounts([
+test('account P&L list sorts by default provider order, then account name A-Z', function () {
+    $rows = [
         ['name' => 'Tradeify TDFYSL50448587804', 'provider' => 'Tradeify', 'is_active' => 0],
         ['name' => 'Lucid LFE05070080560016', 'provider' => 'Lucid', 'is_active' => 1],
         ['name' => 'Other Broker B', 'provider' => 'Apex', 'is_active' => 1],
@@ -68,17 +68,65 @@ test('account P&L list sorts NinjaTrader, Lucid, Tradeify, then other providers'
         ['name' => 'Lucid LFE05070080560008', 'provider' => 'Lucid', 'is_active' => 0],
         ['name' => 'NinjaTrader 1754122', 'provider' => 'NinjaTrader', 'is_active' => 1],
         ['name' => 'Other Broker A', 'provider' => 'Topstep', 'is_active' => 1],
-    ]);
+    ];
+    $sorted = AccountPnl::sortAccounts($rows);
     expect_eq(array_column($sorted, 'name'), [
         'NinjaTrader 1754122',
         'NinjaTrader Sim101',
-        'Lucid LFE05070080560016',
         'Lucid LFE05070080560008',
+        'Lucid LFE05070080560016',
         'Tradeify TDFYSL50448587804',
         'Other Broker B',
         'Other Broker A',
-    ], 'provider priority, active before archived, then name');
+    ], 'provider priority, then accounts A-Z within provider');
     expect_eq(AccountPnl::providerRank('ninjatrader'), 0, 'case-insensitive provider rank');
     expect_eq(AccountPnl::providerRank('Tradeify'), 2, 'Tradeify rank');
     expect_eq(AccountPnl::providerRank('Topstep'), 3, 'unknown providers fall after known ones');
+
+    $custom = AccountPnl::sortAccounts($rows, ['Tradeify', 'Lucid', 'NinjaTrader']);
+    expect_eq(array_column($custom, 'name'), [
+        'Tradeify TDFYSL50448587804',
+        'Lucid LFE05070080560008',
+        'Lucid LFE05070080560016',
+        'NinjaTrader 1754122',
+        'NinjaTrader Sim101',
+        'Other Broker B',
+        'Other Broker A',
+    ], 'custom provider order overrides the default order');
+});
+
+test('account P&L provider order respects saved order and appends new providers', function () {
+    $providers = ['Tradeify', 'Other', 'Lucid', 'NinjaTrader', 'Apex'];
+    expect_eq(
+        AccountPnl::providerOrder($providers),
+        ['NinjaTrader', 'Lucid', 'Tradeify', 'Apex', 'Other'],
+        'default order with other providers alphabetical'
+    );
+    expect_eq(
+        AccountPnl::providerOrder($providers, ['lucid', 'Tradeify', 'NinjaTrader']),
+        ['Lucid', 'Tradeify', 'NinjaTrader', 'Apex', 'Other'],
+        'saved order is case-insensitive and keeps account casing'
+    );
+    expect_eq(
+        AccountPnl::providerOrder($providers, ['Removed Provider', 'Lucid']),
+        ['Lucid', 'NinjaTrader', 'Tradeify', 'Apex', 'Other'],
+        'stale saved providers are ignored and remaining providers appended'
+    );
+});
+
+test('account P&L provider move swaps neighbors and respects boundaries', function () {
+    $order = ['NinjaTrader', 'Lucid', 'Tradeify'];
+    expect_eq(
+        AccountPnl::moveProvider($order, 'Lucid', 'up'),
+        ['Lucid', 'NinjaTrader', 'Tradeify'],
+        'move middle provider up'
+    );
+    expect_eq(
+        AccountPnl::moveProvider($order, 'lucid', 'down'),
+        ['NinjaTrader', 'Tradeify', 'Lucid'],
+        'move provider down case-insensitively'
+    );
+    expect_eq(AccountPnl::moveProvider($order, 'NinjaTrader', 'up'), $order, 'top provider cannot move up');
+    expect_eq(AccountPnl::moveProvider($order, 'Tradeify', 'down'), $order, 'bottom provider cannot move down');
+    expect_eq(AccountPnl::moveProvider($order, 'Missing', 'up'), $order, 'unknown provider ignored');
 });

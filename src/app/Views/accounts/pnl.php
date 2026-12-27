@@ -5,6 +5,8 @@ require __DIR__ . '/../layout/header.php';
 $shownAccounts = count($accounts);
 $shownLabel = $shownAccounts . ' account' . ($shownAccounts === 1 ? '' : 's');
 $winRate = static fn (array $a): string => ($rate = \App\Services\AccountPnl::winRate($a)) !== null ? e((string)$rate) . '%' : '&mdash;';
+$providerOrder = (array)($providerOrder ?? []);
+$hasCustomOrder = !empty($hasCustomOrder);
 ?>
 <div class="page-head">
     <div class="month-head">
@@ -28,6 +30,55 @@ $winRate = static fn (array $a): string => ($rate = \App\Services\AccountPnl::wi
         <button type="submit" class="btn btn-sm">Apply</button>
     </form>
 </section>
+
+<?php if (count($providerOrder) > 1): ?>
+<section class="card provider-order-card" id="provider-order" style="margin-bottom: 18px;">
+    <div class="card-head">
+        <h2>Provider order</h2>
+        <div class="card-actions">
+            <span class="muted small">Providers are listed in this order; accounts are sorted A&ndash;Z within each provider.</span>
+            <?php if ($hasCustomOrder): ?>
+                <form method="post" action="<?= url('/accounts/pnl/provider-order') ?>" style="margin: 0;">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="reset">
+                    <input type="hidden" name="active" value="<?= $activeOnly ? '1' : '0' ?>">
+                    <button type="submit" class="btn btn-sm">Reset to default</button>
+                </form>
+            <?php endif; ?>
+        </div>
+    </div>
+    <div class="card-body provider-order-list">
+        <?php foreach ($providerOrder as $idx => $provider): ?>
+            <div class="provider-order-item">
+                <span class="provider-order-pos"><?= (int)$idx + 1 ?></span>
+                <span class="provider-order-name"><?= e($provider) ?></span>
+                <span class="provider-order-moves">
+                    <form method="post" action="<?= url('/accounts/pnl/provider-order') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="move">
+                        <input type="hidden" name="active" value="<?= $activeOnly ? '1' : '0' ?>">
+                        <input type="hidden" name="provider" value="<?= e($provider) ?>">
+                        <input type="hidden" name="direction" value="up">
+                        <button type="submit" class="btn btn-sm" title="Move up"
+                                aria-label="Move <?= e($provider) ?> up"
+                                <?= $idx === 0 ? 'disabled' : '' ?>>&uarr;</button>
+                    </form>
+                    <form method="post" action="<?= url('/accounts/pnl/provider-order') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="move">
+                        <input type="hidden" name="active" value="<?= $activeOnly ? '1' : '0' ?>">
+                        <input type="hidden" name="provider" value="<?= e($provider) ?>">
+                        <input type="hidden" name="direction" value="down">
+                        <button type="submit" class="btn btn-sm" title="Move down"
+                                aria-label="Move <?= e($provider) ?> down"
+                                <?= $idx === count($providerOrder) - 1 ? 'disabled' : '' ?>>&darr;</button>
+                    </form>
+                </span>
+            </div>
+        <?php endforeach; ?>
+    </div>
+</section>
+<?php endif; ?>
 
 <div class="totals-bar">
     <div class="totals-item">
@@ -68,7 +119,12 @@ $winRate = static fn (array $a): string => ($rate = \App\Services\AccountPnl::wi
 <section class="card">
     <div class="card-head">
         <h2>All accounts (<?= $shownAccounts ?>)</h2>
-        <span class="muted small">Sorted by prop firm: NinjaTrader &rarr; Lucid &rarr; Tradeify &rarr; others &middot; packages not included in net</span>
+        <span class="muted small">
+            <?php if ($providerOrder): ?>
+                Provider order: <?= implode(' &rarr; ', array_map(static fn (string $p): string => e($p), $providerOrder)) ?> &middot;
+            <?php endif; ?>
+            accounts A&ndash;Z within provider &middot; packages not included in net
+        </span>
     </div>
     <?php if ($accounts): ?>
         <div class="table-scroll">

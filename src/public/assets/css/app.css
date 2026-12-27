@@ -356,6 +356,18 @@ input[type="date"]::-moz-calendar-picker-indicator:hover { opacity: 1; }
     font-weight: 700;
 }
 .accounts-pnl-table tbody tr.row-archived .acct-name { color: var(--muted); }
+.provider-order-list { display: flex; flex-wrap: wrap; gap: 10px; }
+.provider-order-item {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: var(--bg-soft); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 8px 6px 10px;
+}
+.provider-order-pos { color: var(--muted); font-size: 12px; min-width: 10px; font-variant-numeric: tabular-nums; }
+.provider-order-name { font-weight: 600; font-size: 14px; }
+.provider-order-moves { display: inline-flex; gap: 4px; }
+.provider-order-moves form { display: inline; margin: 0; }
+.provider-order-moves .btn { padding: 3px 8px; font-size: 13px; line-height: 1.1; }
+.provider-order-moves .btn[disabled] { opacity: .35; cursor: default; pointer-events: none; }
 
 /* Clickable table rows (trades list): pointer + hover affordance. */
 tr[data-href] { cursor: pointer; }

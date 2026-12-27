@@ -87,38 +87,120 @@ class AccountPnl
         return round((int)($account['wins'] ?? 0) / $trades * 100, 1);
     }
 
-    /** Lower rank sorts first: NinjaTrader, Lucid, Tradeify, then other providers. */
+    /** Lower default rank: NinjaTrader, Lucid, Tradeify, then other providers. */
     public static function providerRank(string $provider): int
     {
         return self::PROVIDER_ORDER[strtolower(trim($provider))] ?? count(self::PROVIDER_ORDER);
     }
 
     /**
-     * List-view ordering: provider priority (NinjaTrader → Lucid → Tradeify →
-     * other providers alphabetically), then active accounts before archived,
-     * then account name.
+     * Effective provider order: saved/configured providers first, then any new
+     * providers appended by default rank and alphabetically. Provider matching
+     * is case-insensitive; the returned labels use the account casing.
+     *
+     * @param array<int, string> $providers distinct providers from accounts
+     * @param array<int, string> $savedOrder user's saved provider order
+     * @return array<int, string>
+     */
+    public static function providerOrder(array $providers, array $savedOrder = []): array
+    {
+        $available = [];
+        foreach ($providers as $provider) {
+            $provider = trim((string)$provider);
+            if ($provider === '') {
+                continue;
+            }
+            $key = mb_strtolower($provider);
+            if (!isset($available[$key])) {
+                $available[$key] = $provider;
+            }
+        }
+
+        $ordered = [];
+        $used = [];
+        foreach ($savedOrder as $provider) {
+            $key = mb_strtolower(trim((string)$provider));
+            if (isset($available[$key]) && !isset($used[$key])) {
+                $ordered[] = $available[$key];
+                $used[$key] = true;
+            }
+        }
+
+        $remaining = [];
+        foreach ($available as $key => $provider) {
+            if (!isset($used[$key])) {
+                $remaining[] = $provider;
+            }
+        }
+        usort($remaining, static function (string $a, string $b): int {
+            $rank = self::providerRank($a) <=> self::providerRank($b);
+            return $rank !== 0 ? $rank : strcasecmp($a, $b);
+        });
+
+        return array_merge($ordered, $remaining);
+    }
+
+    /**
+     * Move one provider one position up or down in an ordered provider list.
+     * Unknown providers or boundary moves return the list unchanged.
+     *
+     * @param array<int, string> $providers
+     * @return array<int, string>
+     */
+    public static function moveProvider(array $providers, string $provider, string $direction): array
+    {
+        $providers = array_values($providers);
+        $needle = mb_strtolower(trim($provider));
+        $index = null;
+        foreach ($providers as $i => $p) {
+            if (mb_strtolower(trim((string)$p)) === $needle) {
+                $index = $i;
+                break;
+            }
+        }
+        if ($index === null) {
+            return $providers;
+        }
+        $target = $direction === 'up' ? $index - 1 : ($direction === 'down' ? $index + 1 : $index);
+        if ($target < 0 || $target >= count($providers) || $target === $index) {
+            return $providers;
+        }
+        [$providers[$index], $providers[$target]] = [$providers[$target], $providers[$index]];
+        return $providers;
+    }
+
+    /**
+     * List-view ordering: configured provider order (default NinjaTrader → Lucid
+     * → Tradeify → others alphabetically when no order is supplied), then
+     * account name A–Z within each provider.
      *
      * @param array<int, array<string, mixed>> $accounts
+     * @param array<int, string> $providerOrder ordered provider labels
      * @return array<int, array<string, mixed>>
      */
-    public static function sortAccounts(array $accounts): array
+    public static function sortAccounts(array $accounts, array $providerOrder = []): array
     {
-        usort($accounts, static function (array $a, array $b): int {
-            $rankA = self::providerRank((string)($a['provider'] ?? ''));
-            $rankB = self::providerRank((string)($b['provider'] ?? ''));
+        $rankByProvider = [];
+        foreach ($providerOrder as $i => $provider) {
+            $key = mb_strtolower(trim((string)$provider));
+            if ($key !== '' && !isset($rankByProvider[$key])) {
+                $rankByProvider[$key] = $i;
+            }
+        }
+        $fallbackBase = count($rankByProvider);
+
+        usort($accounts, static function (array $a, array $b) use ($rankByProvider, $fallbackBase): int {
+            $providerA = (string)($a['provider'] ?? '');
+            $providerB = (string)($b['provider'] ?? '');
+            $rankA = $rankByProvider[mb_strtolower(trim($providerA))] ?? ($fallbackBase + self::providerRank($providerA));
+            $rankB = $rankByProvider[mb_strtolower(trim($providerB))] ?? ($fallbackBase + self::providerRank($providerB));
             if ($rankA !== $rankB) {
                 return $rankA <=> $rankB;
             }
 
-            $providerCmp = strcasecmp((string)($a['provider'] ?? ''), (string)($b['provider'] ?? ''));
+            $providerCmp = strcasecmp($providerA, $providerB);
             if ($providerCmp !== 0) {
                 return $providerCmp;
-            }
-
-            $activeA = (int)($a['is_active'] ?? 1);
-            $activeB = (int)($b['is_active'] ?? 1);
-            if ($activeA !== $activeB) {
-                return $activeB <=> $activeA;
             }
 
             return strcasecmp((string)($a['name'] ?? ''), (string)($b['name'] ?? ''));
