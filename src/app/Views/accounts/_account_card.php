@@ -88,10 +88,16 @@ $acctAllInFee = $acctBaseFee + 0.55;
                         </select>
                     </label>
                     <label class="field">
-                        <span>Additional fee per side <?= info_tip('Fees your export does not carry, added per contract per fill at import. NinjaTrader Free plan micros: exchange + NFA $0.36 + clearing $0.19 = $0.55 per side — the broker-commission-only export plus this matches the typical all-in ' . fmt_money($acctAllInFee) . ' per side.', 'below') ?></span>
+                        <span>Additional fee per side <?= info_tip('Fees your export does not carry, added per contract per fill at import. NinjaTrader Free plan micros: exchange + NFA + clearing $0.36 + $0.19 = $0.55 per side — the broker-commission-only export plus this matches the typical all-in ' . fmt_money($acctAllInFee) . ' per side.', 'below') ?></span>
                         <input type="number" name="extra_fee_per_side" min="0" step="0.01"
                                value="<?= $a['extra_fee_per_side'] !== null ? e(rtrim(rtrim(sprintf('%.2F', (float)$a['extra_fee_per_side']), '0'), '.')) : '' ?>"
                                placeholder="e.g. 0.55">
+                    </label>
+                    <label class="field">
+                        <span>Fallback commission per side <?= info_tip('Used only when an execution-grid export reports 0/blank commission on a fill. Enter the broker base commission per side (e.g. 0.39 for NinjaTrader live, 0.50 for Lucid, 0.00 for commission-free sim accounts); the additional fee above is still added. Leave empty to keep the file value as-is.', 'below') ?></span>
+                        <input type="number" name="fallback_commission_per_side" min="0" step="0.01"
+                               value="<?= ($a['fallback_commission_per_side'] ?? null) !== null ? e(rtrim(rtrim(sprintf('%.2F', (float)$a['fallback_commission_per_side']), '0'), '.')) : '' ?>"
+                               placeholder="e.g. 0.39">
                     </label>
                     <label class="field">
                         <span>Daily loss limit (DLL, optional) <?= info_tip('Daily Loss Limit — maximum loss allowed in one trading session. Hitting it is normally a soft breach (trading pauses until the next session), not an account failure.', 'below') ?></span>

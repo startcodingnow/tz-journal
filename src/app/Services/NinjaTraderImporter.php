@@ -217,6 +217,20 @@ class NinjaTraderImporter
                     continue;
                 }
 
+                // Fallback base commission when the export reports zero/blank
+                // commission on a fill (extra_fee_per_side is added later).
+                $fallbackCommission = $account['fallback_commission_per_side'];
+                if ($fallbackCommission !== null) {
+                    foreach ($fresh as &$e) {
+                        $e['commission'] = self::resolveFillCommission(
+                            (float)$e['commission'],
+                            (int)$e['qty'],
+                            (float)$fallbackCommission
+                        );
+                    }
+                    unset($e);
+                }
+
                 // chronological order for correct position pairing
                 usort($fresh, static fn (array $a, array $b): int => strcmp((string)$a['executed_at'], (string)$b['executed_at']));
 
@@ -577,15 +591,14 @@ class NinjaTraderImporter
      * Helpers
      * ------------------------------------------------------------------ */
 
-    /**
-     * @param string[] $accountNumbers
+    /** @param string[] $accountNumbers
      * @param array<string, array{connection: string}> $meta
-     * @return array<string, array{id: int, name: string, commission_mode: string, extra_fee_per_side: float}>
+     * @return array<string, array{id: int, name: string, commission_mode: string, extra_fee_per_side: float, fallback_commission_per_side: float|null}>
      */
     private function resolveAccounts(array $accountNumbers, array $meta): array
     {
         $out = [];
-        $find = $this->db->prepare('SELECT id, name, commission_mode, extra_fee_per_side FROM accounts WHERE user_id = ? AND broker_account_number = ?');
+        $find = $this->db->prepare('SELECT id, name, commission_mode, extra_fee_per_side, fallback_commission_per_side FROM accounts WHERE user_id = ? AND broker_account_number = ?');
         $insert = $this->db->prepare('INSERT INTO accounts (user_id, name, provider, broker_account_number) VALUES (?, ?, ?, ?)');
 
         foreach ($accountNumbers as $no) {
@@ -600,15 +613,31 @@ class NinjaTraderImporter
                     'name' => $name,
                     'commission_mode' => 'per_execution',
                     'extra_fee_per_side' => 0.0,
+                    'fallback_commission_per_side' => null,
                 ];
             } else {
                 $acct['id'] = (int)$acct['id'];
                 $acct['extra_fee_per_side'] = $acct['extra_fee_per_side'] !== null ? (float)$acct['extra_fee_per_side'] : 0.0;
+                $acct['fallback_commission_per_side'] = $acct['fallback_commission_per_side'] !== null
+                    ? (float)$acct['fallback_commission_per_side']
+                    : null;
             }
             $out[$no] = $acct;
         }
 
         return $out;
+    }
+
+    /**
+     * Raw fill commission: keep a positive file value; only replace zero/blank
+     * with the account's fallback per-side rate × execution quantity.
+     */
+    public static function resolveFillCommission(float $rawCommission, int $qty, ?float $fallbackPerSide): float
+    {
+        if ($rawCommission > 0.0 || $fallbackPerSide === null) {
+            return round($rawCommission, 2);
+        }
+        return round($fallbackPerSide * $qty, 2);
     }
 
     /** @return array<string, true> set of execution IDs already in the DB */

@@ -225,8 +225,9 @@ class AccountController
         $evaluationTarget = $this->optionalLimit((string)($_POST['evaluation_profit_target'] ?? ''), $account);
         $startingBalance = $this->optionalLimit((string)($_POST['starting_balance'] ?? ''), $account);
         $extraFeePerSide = $this->optionalLimit((string)($_POST['extra_fee_per_side'] ?? ''), $account);
-        if ($dailyLimit === 'error' || $minimumBalance === 'error' || $evaluationTarget === 'error' || $startingBalance === 'error' || $extraFeePerSide === 'error') {
-            flash('error', 'Limits, minimum balance, evaluation target, starting balance and additional fee must be non-negative numbers (or empty).');
+        $fallbackCommission = $this->optionalLimit((string)($_POST['fallback_commission_per_side'] ?? ''), $account);
+        if ($dailyLimit === 'error' || $minimumBalance === 'error' || $evaluationTarget === 'error' || $startingBalance === 'error' || $extraFeePerSide === 'error' || $fallbackCommission === 'error') {
+            flash('error', 'Limits, minimum balance, evaluation target, starting balance, fallback commission and additional fee must be non-negative numbers (or empty).');
             $this->backTo($account);
         }
 
@@ -255,6 +256,7 @@ class AccountController
             $startingBalance,
             $fundedAt,
             $extraFeePerSide,
+            $fallbackCommission,
             $evaluationTarget,
             $accountType,
             $accountStatus

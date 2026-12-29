@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   account_type VARCHAR(80) NULL,
   commission_mode ENUM('per_execution', 'round_turn_once') NOT NULL DEFAULT 'per_execution',
   extra_fee_per_side DECIMAL(10, 2) NULL,
+  fallback_commission_per_side DECIMAL(10, 2) NULL,
   daily_loss_limit DECIMAL(10, 2) NULL,
   minimum_balance DECIMAL(12, 2) NULL,
   evaluation_profit_target DECIMAL(12, 2) NULL,

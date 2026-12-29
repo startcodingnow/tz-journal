@@ -8,6 +8,7 @@ declare(strict_types=1);
  */
 
 use App\Services\FillFingerprint;
+use App\Services\NinjaTraderImporter;
 use App\Services\OrdersImporter;
 use App\Services\TradePackageImporter;
 
@@ -150,6 +151,14 @@ test('fingerprint: unknown fill passes through untouched', function () {
     expect_eq(count($r['kept']), 1, 'kept');
     expect_eq($r['dups'], 0, 'no duplicates');
     expect_eq($r['kept'][0]['price'], 99.0, 'payload unchanged');
+});
+
+test('grid commission fallback: zero/blank uses account fallback, file value wins', function () {
+    expect_close(NinjaTraderImporter::resolveFillCommission(0.0, 1, 0.39), 0.39, 'live 1 lot fallback');
+    expect_close(NinjaTraderImporter::resolveFillCommission(0.0, 2, 0.50), 1.00, 'Lucid 2 lots fallback');
+    expect_close(NinjaTraderImporter::resolveFillCommission(0.0, 1, 0.0), 0.0, 'commission-free sim fallback');
+    expect_close(NinjaTraderImporter::resolveFillCommission(0.39, 1, 0.50), 0.39, 'positive file value kept');
+    expect_close(NinjaTraderImporter::resolveFillCommission(0.0, 1, null), 0.0, 'no fallback keeps zero');
 });
 
 /* ------------------------------------------------------------------

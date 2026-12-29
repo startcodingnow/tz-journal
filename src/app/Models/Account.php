@@ -44,7 +44,7 @@ class Account
     {
         $sql = 'SELECT a.id, a.name, a.provider, a.broker_account_number, a.commission_mode,
                     a.is_active, a.account_type, a.account_status,
-                    a.extra_fee_per_side,
+                    a.extra_fee_per_side, a.fallback_commission_per_side,
                     a.daily_loss_limit, a.minimum_balance,
                     a.evaluation_profit_target,
                     a.starting_balance, a.funded_at,
@@ -149,6 +149,7 @@ class Account
         ?float $startingBalance = null,
         ?string $fundedAt = null,
         ?float $extraFeePerSide = null,
+        ?float $fallbackCommissionPerSide = null,
         ?float $evaluationProfitTarget = null,
         ?string $accountType = null,
         string $accountStatus = 'active'
@@ -157,12 +158,13 @@ class Account
             'UPDATE accounts
              SET name = ?, account_type = ?, account_status = ?, commission_mode = ?,
                  daily_loss_limit = ?, minimum_balance = ?, evaluation_profit_target = ?,
-                 starting_balance = ?, funded_at = ?, extra_fee_per_side = ?
+                 starting_balance = ?, funded_at = ?, extra_fee_per_side = ?,
+                 fallback_commission_per_side = ?
              WHERE id = ? AND user_id = ?'
         )->execute([
             $name, $accountType !== '' ? $accountType : null, $accountStatus, $commissionMode,
             $dailyLossLimit, $minimumBalance, $evaluationProfitTarget,
-            $startingBalance, $fundedAt, $extraFeePerSide, $id, $userId,
+            $startingBalance, $fundedAt, $extraFeePerSide, $fallbackCommissionPerSide, $id, $userId,
         ]);
     }
 
