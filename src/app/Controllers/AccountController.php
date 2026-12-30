@@ -140,9 +140,16 @@ class AccountController
             $returnPath = '/accounts/pnl';
         }
         $action = (string)($_POST['action'] ?? 'save');
+        $wantsJson = (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest')
+            || str_contains((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
 
         if ($action === 'reset') {
             UserTablePreference::forget($userId, 'accounts_pnl', 'columns');
+            if ($wantsJson) {
+                header('Content-Type: application/json');
+                echo json_encode(['ok' => true]);
+                return;
+            }
             flash('success', 'Column layout reset to default.');
             redirect($returnPath);
         }
@@ -161,11 +168,22 @@ class AccountController
             $saved[] = ['key' => $key, 'visible' => !empty($visible[$key])];
         }
         if (!$saved) {
+            if ($wantsJson) {
+                http_response_code(422);
+                header('Content-Type: application/json');
+                echo json_encode(['ok' => false, 'error' => 'Could not read the column order.']);
+                return;
+            }
             flash('error', 'Could not read the column order — nothing saved.');
             redirect($returnPath);
         }
         $layout = TableColumnLayout::normalize($saved, array_keys($columnsMeta), 'account');
         UserTablePreference::set($userId, 'accounts_pnl', 'columns', $layout);
+        if ($wantsJson) {
+            header('Content-Type: application/json');
+            echo json_encode(['ok' => true, 'layout' => $layout]);
+            return;
+        }
         flash('success', 'Column layout saved.');
         redirect($returnPath);
     }

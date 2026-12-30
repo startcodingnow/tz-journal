@@ -122,8 +122,11 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
 
 <details class="card columns-card" id="columns-manager" style="margin-bottom: 18px;">
     <summary class="card-head" style="cursor: pointer;">
-        <span style="font-size: 16px; font-weight: 700;">Columns</span>
-        <span class="muted small">Drag to reorder or uncheck to hide &mdash; saved per user</span>
+        <span class="columns-summary-title">
+            <span class="details-chevron" aria-hidden="true">&#9656;</span>
+            <span style="font-size: 16px; font-weight: 700;">Columns &amp; visibility</span>
+        </span>
+        <span class="muted small">Drag table headers to reorder &middot; show/hide and arrow buttons here &mdash; saved per user</span>
     </summary>
     <div class="card-body">
         <form method="post" action="<?= url('/accounts/pnl/columns') ?>" id="columnsForm">
@@ -141,7 +144,7 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
                     $locked = $colKey === 'account';
                     ?>
                     <div class="col-item" data-col-key="<?= e($colKey) ?>"<?= $locked ? ' data-locked="1"' : '' ?>>
-                        <span class="col-drag" title="<?= $locked ? 'Account is always first' : 'Drag to reorder' ?>">&#8942;&#8942;</span>
+                        <span class="col-drag grip" title="<?= $locked ? 'Account is always first' : 'Drag to reorder' ?>" aria-hidden="true"></span>
                         <label>
                             <input type="checkbox" name="visible[<?= e($colKey) ?>]" value="1"
                                    <?= !empty($col['visible']) ? 'checked' : '' ?>
@@ -209,20 +212,30 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
     <div class="card-head">
         <h2>All accounts (<?= $shownAccounts ?>) &mdash; <?= e($periodLabel) ?></h2>
         <span class="muted small">
+            <span id="columnsSaveStatus" class="col-save-status" aria-live="polite"></span>
             <?php if ($providerOrder): ?>
                 Provider order: <?= implode(' &rarr; ', array_map(static fn (string $p): string => e($p), $providerOrder)) ?> &middot;
             <?php endif; ?>
-            accounts A&ndash;Z within provider &middot; packages not included in net
+            Drag column headers to reorder &middot; accounts A&ndash;Z within provider &middot; packages not included in net
         </span>
     </div>
     <?php if ($accounts): ?>
         <div class="table-scroll">
-            <table class="table accounts-pnl-table">
+            <table class="table accounts-pnl-table" id="accountsPnlTable">
                 <thead>
                 <tr>
                     <?php foreach ($visibleColumns as $colKey): ?>
-                        <?php $meta = $columnMeta[$colKey]; ?>
-                        <th<?= !empty($meta['num']) ? ' class="num"' : '' ?>>
+                        <?php
+                        $meta = $columnMeta[$colKey];
+                        $isLockedCol = $colKey === 'account';
+                        $thClass = 'pnl-col-header'
+                            . (!empty($meta['num']) ? ' num' : '')
+                            . ($isLockedCol ? ' col-locked' : '');
+                        ?>
+                        <th class="<?= e($thClass) ?>"
+                            data-col-key="<?= e($colKey) ?>"
+                            <?= $isLockedCol ? 'title="Account stays first"' : 'draggable="true" title="Drag to reorder column"' ?>>
+                            <?php if (!$isLockedCol): ?><span class="grip header-grip" aria-hidden="true"></span><?php endif; ?>
                             <?= e((string)$meta['label']) ?>
                             <?php if (!empty($meta['tip'])): ?>
                                 <?= info_tip((string)$meta['tip'], (string)($meta['tip_pos'] ?? 'below')) ?>
@@ -240,7 +253,7 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
                     <tr class="<?= $isArchived ? 'row-archived' : '' ?>">
                         <?php foreach ($visibleColumns as $colKey): ?>
                             <?php if ($colKey === 'account'): ?>
-                                <td>
+                                <td data-col-key="account">
                                     <a class="acct-name" href="<?= e($providerUrl) ?>"><?= e($a['name']) ?></a>
                                     <?php $acctStatus = (string)($a['account_status'] ?? 'active'); ?>
                                     <?php if ($acctStatus !== 'active'): ?>
@@ -258,29 +271,29 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
                                     <?php endif; ?>
                                 </td>
                             <?php elseif ($colKey === 'provider'): ?>
-                                <td><a href="<?= e($providerUrl) ?>"><?= e($a['provider']) ?></a></td>
+                                <td data-col-key="provider"><a href="<?= e($providerUrl) ?>"><?= e($a['provider']) ?></a></td>
                             <?php elseif ($colKey === 'broker_account'): ?>
-                                <td class="mono small"><?= e($a['broker_account_number']) ?></td>
+                                <td data-col-key="broker_account" class="mono small"><?= e($a['broker_account_number']) ?></td>
                             <?php elseif ($colKey === 'gross_pnl'): ?>
-                                <td class="num <?= pnl_class((float)$a['gross_pnl']) ?>"><?= fmt_money($a['gross_pnl']) ?></td>
+                                <td data-col-key="gross_pnl" class="num <?= pnl_class((float)$a['gross_pnl']) ?>"><?= fmt_money($a['gross_pnl']) ?></td>
                             <?php elseif ($colKey === 'net_pnl'): ?>
-                                <td class="num <?= pnl_class((float)$a['net_pnl']) ?>"><strong><?= fmt_money($a['net_pnl']) ?></strong></td>
+                                <td data-col-key="net_pnl" class="num <?= pnl_class((float)$a['net_pnl']) ?>"><strong><?= fmt_money($a['net_pnl']) ?></strong></td>
                             <?php elseif ($colKey === 'packages_pnl'): ?>
-                                <td class="num <?= pnl_class((float)$a['packages_net']) ?>">
+                                <td data-col-key="packages_pnl" class="num <?= pnl_class((float)$a['packages_net']) ?>">
                                     <?= (int)$a['packages_n'] > 0 ? fmt_money($a['packages_net']) : '<span class="muted">&mdash;</span>' ?>
                                 </td>
                             <?php elseif ($colKey === 'win_rate'): ?>
-                                <td class="num"><?= $winRate($a) ?></td>
+                                <td data-col-key="win_rate" class="num"><?= $winRate($a) ?></td>
                             <?php elseif ($colKey === 'w_l'): ?>
-                                <td class="num"><?= (int)$a['wins'] ?> / <?= (int)$a['losses'] ?></td>
+                                <td data-col-key="w_l" class="num"><?= (int)$a['wins'] ?> / <?= (int)$a['losses'] ?></td>
                             <?php elseif ($colKey === 'closed'): ?>
-                                <td class="num"><?= (int)$a['trades'] ?></td>
+                                <td data-col-key="closed" class="num"><?= (int)$a['trades'] ?></td>
                             <?php elseif ($colKey === 'min_balance'): ?>
-                                <td class="num"><?= ($a['minimum_balance'] ?? null) !== null ? fmt_money($a['minimum_balance']) : '<span class="muted">&mdash;</span>' ?></td>
+                                <td data-col-key="min_balance" class="num"><?= ($a['minimum_balance'] ?? null) !== null ? fmt_money($a['minimum_balance']) : '<span class="muted">&mdash;</span>' ?></td>
                             <?php elseif ($colKey === 'dll'): ?>
-                                <td class="num"><?= ($a['daily_loss_limit'] ?? null) !== null ? fmt_money($a['daily_loss_limit']) : '<span class="muted">&mdash;</span>' ?></td>
+                                <td data-col-key="dll" class="num"><?= ($a['daily_loss_limit'] ?? null) !== null ? fmt_money($a['daily_loss_limit']) : '<span class="muted">&mdash;</span>' ?></td>
                             <?php elseif ($colKey === 'commissions'): ?>
-                                <td class="num"><?= fmt_money($a['commission']) ?></td>
+                                <td data-col-key="commissions" class="num"><?= fmt_money($a['commission']) ?></td>
                             <?php endif; ?>
                         <?php endforeach; ?>
                     </tr>
@@ -290,23 +303,23 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
                 <tr>
                     <?php foreach ($visibleColumns as $colKey): ?>
                         <?php if ($colKey === 'account'): ?>
-                            <td>Total &mdash; <?= e($shownLabel) ?></td>
+                            <td data-col-key="account">Total &mdash; <?= e($shownLabel) ?></td>
                         <?php elseif ($colKey === 'gross_pnl'): ?>
-                            <td class="num <?= pnl_class((float)$summary['gross_pnl']) ?>"><?= fmt_money($summary['gross_pnl']) ?></td>
+                            <td data-col-key="gross_pnl" class="num <?= pnl_class((float)$summary['gross_pnl']) ?>"><?= fmt_money($summary['gross_pnl']) ?></td>
                         <?php elseif ($colKey === 'net_pnl'): ?>
-                            <td class="num <?= pnl_class((float)$summary['net_pnl']) ?>"><strong><?= fmt_money($summary['net_pnl']) ?></strong></td>
+                            <td data-col-key="net_pnl" class="num <?= pnl_class((float)$summary['net_pnl']) ?>"><strong><?= fmt_money($summary['net_pnl']) ?></strong></td>
                         <?php elseif ($colKey === 'packages_pnl'): ?>
-                            <td class="num <?= pnl_class((float)$summary['packages_net']) ?>"><?= fmt_money($summary['packages_net']) ?></td>
+                            <td data-col-key="packages_pnl" class="num <?= pnl_class((float)$summary['packages_net']) ?>"><?= fmt_money($summary['packages_net']) ?></td>
                         <?php elseif ($colKey === 'win_rate'): ?>
-                            <td class="num"><?= $summary['win_rate'] !== null ? e((string)$summary['win_rate']) . '%' : '&mdash;' ?></td>
+                            <td data-col-key="win_rate" class="num"><?= $summary['win_rate'] !== null ? e((string)$summary['win_rate']) . '%' : '&mdash;' ?></td>
                         <?php elseif ($colKey === 'w_l'): ?>
-                            <td class="num"><?= (int)$summary['wins'] ?> / <?= (int)$summary['losses'] ?></td>
+                            <td data-col-key="w_l" class="num"><?= (int)$summary['wins'] ?> / <?= (int)$summary['losses'] ?></td>
                         <?php elseif ($colKey === 'closed'): ?>
-                            <td class="num"><?= (int)$summary['trades'] ?></td>
+                            <td data-col-key="closed" class="num"><?= (int)$summary['trades'] ?></td>
                         <?php elseif ($colKey === 'commissions'): ?>
-                            <td class="num"><?= fmt_money($summary['commission']) ?></td>
+                            <td data-col-key="commissions" class="num"><?= fmt_money($summary['commission']) ?></td>
                         <?php else: ?>
-                            <td></td>
+                            <td data-col-key="<?= e($colKey) ?>"></td>
                         <?php endif; ?>
                     <?php endforeach; ?>
                 </tr>
@@ -331,11 +344,68 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
     if (!form) return;
     var list = document.getElementById('columnList');
     var orderInput = form.querySelector('input[name="order"]');
+    var formAction = form.getAttribute('action') || window.location.href;
+    var table = document.getElementById('accountsPnlTable');
+    var statusEl = document.getElementById('columnsSaveStatus');
+    var statusTimer = null;
+
     function items() { return Array.prototype.slice.call(list.querySelectorAll('.col-item')); }
-    function sync() {
+    function syncOrder() {
         orderInput.value = items().map(function (el) { return el.dataset.colKey; }).join(',');
     }
-    var dragEl = null;
+    function panelItem(key) {
+        return list.querySelector('.col-item[data-col-key="' + key + '"]');
+    }
+    function movePanelItem(dragKey, targetKey, after) {
+        var drag = panelItem(dragKey);
+        var target = panelItem(targetKey);
+        if (!drag || !target || drag === target) return;
+        if (target.dataset.locked === '1') after = true;
+        if (after) {
+            list.insertBefore(drag, target.nextElementSibling);
+        } else {
+            list.insertBefore(drag, target);
+        }
+        syncOrder();
+    }
+    function showStatus(text) {
+        if (!statusEl) return;
+        statusEl.textContent = text;
+        if (statusTimer) clearTimeout(statusTimer);
+        if (text) statusTimer = setTimeout(function () { statusEl.textContent = ''; }, 2500);
+    }
+    function saveLayout() {
+        syncOrder();
+        if (!window.fetch || !window.FormData) {
+            form.submit();
+            return;
+        }
+        var data = new FormData(form);
+        data.set('action', 'save');
+        data.set('order', orderInput.value);
+        fetch(formAction, {
+            method: 'POST',
+            body: data,
+            credentials: 'same-origin',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            }
+        }).then(function (resp) {
+            return resp.json().then(function (json) {
+                if (!resp.ok || !json.ok) throw new Error(json.error || 'Save failed');
+                return json;
+            });
+        }).then(function () {
+            showStatus('Order saved');
+        }).catch(function () {
+            showStatus('Could not save — reloading');
+            setTimeout(function () { window.location.reload(); }, 900);
+        });
+    }
+
+    /* Columns panel: show/hide checkboxes + drag/arrow order fallback. */
+    var panelDrag = null;
     items().forEach(function (el) {
         if (el.dataset.locked === '1') return;
         var handle = el.querySelector('.col-drag');
@@ -343,7 +413,7 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
             handle.addEventListener('mousedown', function () { el.setAttribute('draggable', 'true'); });
         }
         el.addEventListener('dragstart', function (e) {
-            dragEl = el;
+            panelDrag = el;
             el.classList.add('dragging');
             if (e.dataTransfer) {
                 e.dataTransfer.effectAllowed = 'move';
@@ -353,11 +423,11 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
         el.addEventListener('dragend', function () {
             el.setAttribute('draggable', 'false');
             el.classList.remove('dragging');
-            dragEl = null;
-            sync();
+            panelDrag = null;
+            syncOrder();
         });
     });
-    function afterElement(y) {
+    function afterPanelElement(y) {
         var els = Array.prototype.slice.call(list.querySelectorAll('.col-item:not(.dragging)'));
         for (var i = 0; i < els.length; i++) {
             var box = els[i].getBoundingClientRect();
@@ -366,28 +436,30 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
         return null;
     }
     list.addEventListener('dragover', function (e) {
-        if (!dragEl) return;
+        if (!panelDrag) return;
         e.preventDefault();
-        var after = afterElement(e.clientY);
+        var after = afterPanelElement(e.clientY);
         var locked = list.querySelector('.col-item[data-locked="1"]');
         if (after === locked) {
             var next = locked.nextElementSibling;
-            if (next !== dragEl) list.insertBefore(dragEl, next);
+            if (next !== panelDrag) list.insertBefore(panelDrag, next);
             return;
         }
         if (after === null) {
-            list.appendChild(dragEl);
-        } else if (after !== dragEl) {
-            list.insertBefore(dragEl, after);
+            list.appendChild(panelDrag);
+        } else if (after !== panelDrag) {
+            list.insertBefore(panelDrag, after);
         }
     });
     list.addEventListener('drop', function (e) {
-        if (!dragEl) return;
+        if (!panelDrag) return;
         e.preventDefault();
-        sync();
-        dragEl.setAttribute('draggable', 'false');
+        syncOrder();
+        panelDrag.setAttribute('draggable', 'false');
     });
-    form.addEventListener('submit', sync);
+    form.addEventListener('submit', function () {
+        syncOrder();
+    });
     form.querySelectorAll('[data-move]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             var item = btn.closest('.col-item');
@@ -399,8 +471,113 @@ $quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build
                 var next = item.nextElementSibling;
                 if (next) list.insertBefore(next, item);
             }
-            sync();
+            syncOrder();
         });
+    });
+
+    /* Direct drag-and-drop reordering on the table headers. */
+    if (!table) return;
+    var theadRow = table.querySelector('thead tr');
+    if (!theadRow) return;
+    var headerDragKey = null;
+    var headerDrop = null;
+
+    function headerKeys() {
+        return Array.prototype.slice.call(theadRow.querySelectorAll('th[data-col-key]'))
+            .map(function (th) { return th.dataset.colKey; });
+    }
+    function clearHeaderDrop() {
+        Array.prototype.slice.call(theadRow.querySelectorAll('.col-drop-before, .col-drop-after'))
+            .forEach(function (th) {
+                th.classList.remove('col-drop-before', 'col-drop-after');
+            });
+        headerDrop = null;
+    }
+    function orderRow(row, keys) {
+        var cells = {};
+        Array.prototype.slice.call(row.children).forEach(function (cell) {
+            if (cell.dataset && cell.dataset.colKey) cells[cell.dataset.colKey] = cell;
+        });
+        keys.forEach(function (key) {
+            if (cells[key]) row.appendChild(cells[key]);
+        });
+    }
+    function reorderTable(keys) {
+        orderRow(theadRow, keys);
+        Array.prototype.slice.call(table.querySelectorAll('tbody tr, tfoot tr'))
+            .forEach(function (row) { orderRow(row, keys); });
+    }
+    function findHeader(target) {
+        var el = target;
+        while (el && el !== theadRow) {
+            if (el.tagName === 'TH' && el.dataset && el.dataset.colKey) return el;
+            el = el.parentElement;
+        }
+        return null;
+    }
+    function dropSide(th, clientX) {
+        if (!th || th.dataset.colKey === 'account') return true;
+        var box = th.getBoundingClientRect();
+        return clientX > box.left + box.width / 2;
+    }
+    theadRow.addEventListener('dragstart', function (e) {
+        var th = findHeader(e.target);
+        if (!th) return;
+        if (th.dataset.colKey === 'account') {
+            e.preventDefault();
+            return;
+        }
+        headerDragKey = th.dataset.colKey;
+        th.classList.add('dragging');
+        if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = 'move';
+            try { e.dataTransfer.setData('text/plain', headerDragKey); } catch (_) {}
+        }
+    });
+    theadRow.addEventListener('dragover', function (e) {
+        if (!headerDragKey) return;
+        var th = findHeader(e.target);
+        if (!th || th.dataset.colKey === headerDragKey) {
+            clearHeaderDrop();
+            return;
+        }
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        clearHeaderDrop();
+        var after = dropSide(th, e.clientX);
+        th.classList.add(after ? 'col-drop-after' : 'col-drop-before');
+        headerDrop = { key: th.dataset.colKey, after: after };
+    });
+    theadRow.addEventListener('dragleave', function (e) {
+        if (!headerDragKey) return;
+        if (!theadRow.contains(e.relatedTarget)) clearHeaderDrop();
+    });
+    theadRow.addEventListener('drop', function (e) {
+        if (!headerDragKey || !headerDrop) return;
+        e.preventDefault();
+        var dragKey = headerDragKey;
+        var targetKey = headerDrop.key;
+        var after = headerDrop.after;
+        clearHeaderDrop();
+        if (dragKey === targetKey) return;
+        var keys = headerKeys().filter(function (k) { return k !== dragKey; });
+        var idx = keys.indexOf(targetKey);
+        if (targetKey === 'account') {
+            keys.splice(1, 0, dragKey);
+        } else if (idx >= 0) {
+            keys.splice(after ? idx + 1 : idx, 0, dragKey);
+        } else {
+            keys.push(dragKey);
+        }
+        reorderTable(keys);
+        movePanelItem(dragKey, targetKey, targetKey === 'account' ? true : after);
+        saveLayout();
+    });
+    theadRow.addEventListener('dragend', function () {
+        var active = theadRow.querySelector('th.dragging');
+        if (active) active.classList.remove('dragging');
+        clearHeaderDrop();
+        headerDragKey = null;
     });
 })();
 </script>

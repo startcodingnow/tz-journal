@@ -380,6 +380,21 @@ input[type="date"]::-moz-calendar-picker-indicator:hover { opacity: 1; }
 .columns-card > summary { list-style: none; }
 .columns-card > summary::-webkit-details-marker { display: none; }
 .columns-card > summary::marker { content: ''; }
+.columns-card > summary:hover { background: rgba(35, 44, 64, .28); }
+.columns-summary-title { display: inline-flex; align-items: center; gap: 8px; }
+.details-chevron {
+    display: inline-block; color: var(--muted); font-size: 13px;
+    transition: transform .15s ease;
+}
+.columns-card[open] .details-chevron { transform: rotate(90deg); }
+.grip {
+    display: inline-block; width: 10px; height: 15px; flex: 0 0 auto;
+    color: var(--muted); vertical-align: -3px;
+    background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px);
+    background-size: 5px 5px;
+    background-position: 0 0;
+    opacity: .85;
+}
 .col-list { display: flex; flex-direction: column; gap: 6px; }
 .col-item {
     display: flex; align-items: center; gap: 10px;
@@ -387,12 +402,21 @@ input[type="date"]::-moz-calendar-picker-indicator:hover { opacity: 1; }
     border: 1px solid var(--border); border-radius: 8px;
 }
 .col-item.dragging { opacity: .4; }
-.col-drag { cursor: grab; color: var(--muted); user-select: none; font-size: 14px; letter-spacing: -2px; }
+.col-drag { cursor: grab; }
 .col-item[data-locked="1"] .col-drag { cursor: default; opacity: .35; }
 .col-item label { display: flex; align-items: center; gap: 8px; flex: 1; cursor: pointer; font-size: 14px; }
 .col-item input[type="checkbox"] { width: auto; }
 .col-arrows { display: inline-flex; gap: 4px; }
 .col-arrows .btn { padding: 2px 7px; font-size: 12px; line-height: 1.1; }
+.header-grip { margin-right: 6px; cursor: grab; }
+.accounts-pnl-table th.pnl-col-header { cursor: grab; }
+.accounts-pnl-table th.pnl-col-header.col-locked { cursor: default; }
+.accounts-pnl-table th.pnl-col-header:hover { color: var(--text); }
+.accounts-pnl-table th.pnl-col-header.dragging { opacity: .35; }
+.accounts-pnl-table th.col-drop-before { box-shadow: inset 3px 0 0 var(--accent); }
+.accounts-pnl-table th.col-drop-after { box-shadow: inset -3px 0 0 var(--accent); }
+.col-save-status { color: var(--accent); font-weight: 600; margin-right: 6px; }
+.col-save-status:empty { display: none; }
 
 /* Clickable table rows (trades list): pointer + hover affordance. */
 tr[data-href] { cursor: pointer; }
