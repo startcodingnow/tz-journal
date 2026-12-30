@@ -15,13 +15,13 @@ test('accounts P&L default column order matches requested sequence', function ()
         'broker_account',
         'gross_pnl',
         'net_pnl',
+        'commissions',
         'packages_pnl',
         'win_rate',
         'w_l',
         'closed',
         'min_balance',
         'dll',
-        'commissions',
     ], 'default column order');
     $layout = TableColumnLayout::normalize(null, array_keys(AccountPnl::columns()), 'account');
     expect_eq(count($layout), 12, 'all columns shown by default');

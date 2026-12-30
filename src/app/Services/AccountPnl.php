@@ -43,6 +43,7 @@ class AccountPnl
                 'strong' => true,
                 'tip' => 'Total realized result after commissions: gross P&L minus commissions and extra per-side fees. This is the account\'s journal P&L.',
             ],
+            'commissions' => ['label' => 'Commissions', 'num' => true],
             'packages_pnl' => [
                 'label' => 'Packages P&L',
                 'num' => true,
@@ -66,7 +67,6 @@ class AccountPnl
                 'num' => true,
                 'tip' => 'Daily Loss Limit — maximum loss allowed in one trading session. Hitting it is normally a soft breach: trading pauses until the next session, not an account failure.',
             ],
-            'commissions' => ['label' => 'Commissions', 'num' => true],
         ];
     }
 
