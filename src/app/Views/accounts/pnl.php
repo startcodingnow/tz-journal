@@ -7,28 +7,55 @@ $shownLabel = $shownAccounts . ' account' . ($shownAccounts === 1 ? '' : 's');
 $winRate = static fn (array $a): string => ($rate = \App\Services\AccountPnl::winRate($a)) !== null ? e((string)$rate) . '%' : '&mdash;';
 $providerOrder = (array)($providerOrder ?? []);
 $hasCustomOrder = !empty($hasCustomOrder);
+$presetLabels = (array)($presetLabels ?? []);
+$from = (string)($from ?? '');
+$to = (string)($to ?? '');
+$activePreset = (string)($activePreset ?? 'all');
+$periodLabel = (string)($periodLabel ?? 'All-time');
+$returnPath = (string)($returnPath ?? '/accounts/pnl');
+$periodQuery = $activeOnly ? [] : ['active' => '0'];
+$quickUrl = static fn (string $key): string => url('/accounts/pnl?' . http_build_query(array_merge($periodQuery, ['preset' => $key])));
 ?>
 <div class="page-head">
     <div class="month-head">
         <h1>Accounts P&amp;L</h1>
         <a class="btn btn-sm" href="<?= url('/accounts') ?>">&lsaquo; Accounts overview</a>
     </div>
-    <span class="muted">All-time realized journal P&amp;L &middot; USD</span>
+    <span class="muted"><?= e($periodLabel) ?> realized journal P&amp;L &middot; USD</span>
 </div>
 
 <section class="card" style="margin-bottom: 18px;">
-    <form method="get" action="<?= url('/accounts/pnl') ?>" class="toolbar card-body" style="margin-bottom: 0;">
-        <label class="field" style="margin-bottom: 0;">
-            <span>Account status <?= info_tip('Checked hides archived accounts from the list and totals. Unchecked includes every account, active and archived.', 'below') ?></span>
-            <span style="display: inline-flex; align-items: center; gap: 8px; padding-top: 7px; flex-wrap: wrap;">
-                <input type="hidden" name="active" value="0">
-                <input type="checkbox" name="active" value="1" <?= $activeOnly ? 'checked' : '' ?>
-                       onchange="this.form.submit()" style="width: auto;">
-                <span class="muted small">Only active accounts &mdash; archived included when unchecked</span>
-            </span>
-        </label>
-        <button type="submit" class="btn btn-sm">Apply</button>
-    </form>
+    <div class="card-body" style="padding-bottom: 12px;">
+        <form method="get" action="<?= url('/accounts/pnl') ?>" class="toolbar" style="margin-bottom: 0;">
+            <label class="field" style="margin-bottom: 0;">
+                <span>Account status <?= info_tip('Checked hides archived accounts from the list and totals. Unchecked includes every account, active and archived.', 'below') ?></span>
+                <span style="display: inline-flex; align-items: center; gap: 8px; padding-top: 7px; flex-wrap: wrap;">
+                    <input type="hidden" name="active" value="0">
+                    <input type="checkbox" name="active" value="1" <?= $activeOnly ? 'checked' : '' ?>
+                           onchange="this.form.submit()" style="width: auto;">
+                    <span class="muted small">Only active accounts &mdash; archived included when unchecked</span>
+                </span>
+            </label>
+            <label class="field" style="margin-bottom: 0; min-width: 130px;">
+                <span>Closed from (ET)</span>
+                <input type="date" name="from" value="<?= e($from) ?>">
+            </label>
+            <label class="field" style="margin-bottom: 0; min-width: 130px;">
+                <span>Closed to (ET)</span>
+                <input type="date" name="to" value="<?= e($to) ?>">
+            </label>
+            <button type="submit" class="btn btn-sm">Apply</button>
+        </form>
+        <div class="toolbar" style="margin-top: 14px; margin-bottom: 0; align-items: center;">
+            <span class="muted small">Quick period (closed, ET):</span>
+            <div class="quick-range-btns">
+                <?php foreach ($presetLabels as $key => $label): ?>
+                    <a class="btn btn-sm<?= $activePreset === $key ? ' btn-primary' : '' ?>"
+                       href="<?= e($quickUrl($key)) ?>"><?= e($label) ?></a>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
 </section>
 
 <?php if (count($providerOrder) > 1): ?>
@@ -41,7 +68,7 @@ $hasCustomOrder = !empty($hasCustomOrder);
                 <form method="post" action="<?= url('/accounts/pnl/provider-order') ?>" style="margin: 0;">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="reset">
-                    <input type="hidden" name="active" value="<?= $activeOnly ? '1' : '0' ?>">
+                    <input type="hidden" name="return" value="<?= e($returnPath) ?>">
                     <button type="submit" class="btn btn-sm">Reset to default</button>
                 </form>
             <?php endif; ?>
@@ -56,7 +83,7 @@ $hasCustomOrder = !empty($hasCustomOrder);
                     <form method="post" action="<?= url('/accounts/pnl/provider-order') ?>">
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="move">
-                        <input type="hidden" name="active" value="<?= $activeOnly ? '1' : '0' ?>">
+                        <input type="hidden" name="return" value="<?= e($returnPath) ?>">
                         <input type="hidden" name="provider" value="<?= e($provider) ?>">
                         <input type="hidden" name="direction" value="up">
                         <button type="submit" class="btn btn-sm" title="Move up"
@@ -66,7 +93,7 @@ $hasCustomOrder = !empty($hasCustomOrder);
                     <form method="post" action="<?= url('/accounts/pnl/provider-order') ?>">
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="move">
-                        <input type="hidden" name="active" value="<?= $activeOnly ? '1' : '0' ?>">
+                        <input type="hidden" name="return" value="<?= e($returnPath) ?>">
                         <input type="hidden" name="provider" value="<?= e($provider) ?>">
                         <input type="hidden" name="direction" value="down">
                         <button type="submit" class="btn btn-sm" title="Move down"
@@ -118,7 +145,7 @@ $hasCustomOrder = !empty($hasCustomOrder);
 
 <section class="card">
     <div class="card-head">
-        <h2>All accounts (<?= $shownAccounts ?>)</h2>
+        <h2>All accounts (<?= $shownAccounts ?>) &mdash; <?= e($periodLabel) ?></h2>
         <span class="muted small">
             <?php if ($providerOrder): ?>
                 Provider order: <?= implode(' &rarr; ', array_map(static fn (string $p): string => e($p), $providerOrder)) ?> &middot;

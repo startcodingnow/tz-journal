@@ -115,6 +115,61 @@ require __DIR__ . '/../layout/header.php';
     </div>
 </div>
 
+<section class="card" id="today-by-account" style="margin-bottom: 18px;">
+    <div class="card-head">
+        <h2>Today by account &mdash; <?= e($todayEt) ?> (ET)</h2>
+        <div class="card-actions">
+            <?php if ($accountSel): ?><span class="muted small">filtered to selected account(s)</span><?php endif; ?>
+            <a class="btn btn-sm" href="<?= e(url('/accounts/pnl?preset=today' . (!$activeOnly ? '&active=0' : ''))) ?>">Accounts P&amp;L &mdash; Today</a>
+        </div>
+    </div>
+    <?php if (!empty($todayByAccount)): ?>
+        <div class="table-scroll">
+            <table class="table accounts-pnl-table">
+                <thead>
+                <tr>
+                    <th>Account</th>
+                    <th>Provider</th>
+                    <th class="num">Closed</th>
+                    <th class="num">Gross P&amp;L</th>
+                    <th class="num">Commissions</th>
+                    <th class="num">Net P&amp;L</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($todayByAccount as $row): ?>
+                    <tr class="<?= (int)$row['is_active'] === 0 ? 'row-archived' : '' ?>">
+                        <td>
+                            <a class="acct-name" href="<?= e(url('/accounts/' . rawurlencode((string)$row['provider']) . ((int)$row['is_active'] === 0 ? '?archived=1' : ''))) ?>"><?= e($row['name']) ?></a>
+                            <?php if ((int)$row['is_active'] === 0): ?><span class="chip chip-archived">archived</span><?php endif; ?>
+                        </td>
+                        <td><?= e($row['provider']) ?></td>
+                        <td class="num"><?= (int)$row['trades'] ?></td>
+                        <td class="num <?= pnl_class((float)$row['gross_pnl']) ?>"><?= fmt_money($row['gross_pnl']) ?></td>
+                        <td class="num"><?= fmt_money($row['commission']) ?></td>
+                        <td class="num <?= pnl_class((float)$row['net_pnl']) ?>"><strong><?= fmt_money($row['net_pnl']) ?></strong></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+                <tfoot>
+                <tr>
+                    <td colspan="2">Total &mdash; <?= count($todayByAccount) ?> account<?= count($todayByAccount) === 1 ? '' : 's' ?></td>
+                    <td class="num"><?= (int)$todayByAccountTotals['trades'] ?></td>
+                    <td class="num <?= pnl_class((float)$todayByAccountTotals['gross_pnl']) ?>"><?= fmt_money($todayByAccountTotals['gross_pnl']) ?></td>
+                    <td class="num"><?= fmt_money($todayByAccountTotals['commission']) ?></td>
+                    <td class="num <?= pnl_class((float)$todayByAccountTotals['net_pnl']) ?>"><strong><?= fmt_money($todayByAccountTotals['net_pnl']) ?></strong></td>
+                </tr>
+                </tfoot>
+            </table>
+        </div>
+        <div class="card-body muted small" style="padding-top: 10px; padding-bottom: 10px;">
+            Realized closed trades today (ET) &middot; open positions excluded &middot; net is after commissions.
+        </div>
+    <?php else: ?>
+        <div class="empty" style="margin: 0; border: 0;">No accounts match the current dashboard filters.</div>
+    <?php endif; ?>
+</section>
+
 <div class="band-label">Trade quality</div>
 <div class="stat-grid">
     <div class="stat-tile">

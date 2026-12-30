@@ -37,11 +37,39 @@ class Account
     /**
      * Accounts (optionally of one provider) with per-account closed-trade stats.
      * With $includeInactive, archived accounts are returned too (is_active = 0).
+     * Optional UTC exit bounds restrict trade and package stats to a period.
      *
      * @return array<int, array<string, mixed>>
      */
-    public static function withStats(int $userId, ?string $provider = null, bool $includeInactive = false): array
-    {
+    public static function withStats(
+        int $userId,
+        ?string $provider = null,
+        bool $includeInactive = false,
+        ?string $startUtc = null,
+        ?string $endUtc = null
+    ): array {
+        $packagesNet = '(SELECT COALESCE(SUM(tp.net_pnl), 0) FROM trade_packages tp WHERE tp.account_id = a.id';
+        $packagesCount = '(SELECT COUNT(*) FROM trade_packages tp WHERE tp.account_id = a.id';
+        $subParams = [];
+        if ($startUtc !== null) {
+            $packagesNet .= ' AND tp.last_event_utc >= ?';
+            $subParams[] = $startUtc;
+        }
+        if ($endUtc !== null) {
+            $packagesNet .= ' AND tp.last_event_utc <= ?';
+            $subParams[] = $endUtc;
+        }
+        $packagesNet .= ')';
+        if ($startUtc !== null) {
+            $packagesCount .= ' AND tp.last_event_utc >= ?';
+            $subParams[] = $startUtc;
+        }
+        if ($endUtc !== null) {
+            $packagesCount .= ' AND tp.last_event_utc <= ?';
+            $subParams[] = $endUtc;
+        }
+        $packagesCount .= ')';
+
         $sql = 'SELECT a.id, a.name, a.provider, a.broker_account_number, a.commission_mode,
                     a.is_active, a.account_type, a.account_status,
                     a.extra_fee_per_side, a.fallback_commission_per_side,
@@ -59,15 +87,24 @@ class Account
                      FROM account_transfers atr
                      WHERE atr.account_id = a.id
                        AND (atr.kind = \'transfer\' OR (atr.kind = \'payout\' AND atr.payout_status = \'paid\'))) AS transfers_net,
-                    (SELECT COALESCE(SUM(tp.net_pnl), 0) FROM trade_packages tp WHERE tp.account_id = a.id) AS packages_net,
-                    (SELECT COUNT(*) FROM trade_packages tp WHERE tp.account_id = a.id) AS packages_n
+                    ' . $packagesNet . ' AS packages_net,
+                    ' . $packagesCount . ' AS packages_n
              FROM accounts a
-             LEFT JOIN trades t ON t.account_id = a.id AND t.is_open = 0
-             WHERE a.user_id = ?';
+             LEFT JOIN trades t ON t.account_id = a.id AND t.is_open = 0';
+        $joinParams = [];
+        if ($startUtc !== null) {
+            $sql .= ' AND t.exit_at >= ?';
+            $joinParams[] = $startUtc;
+        }
+        if ($endUtc !== null) {
+            $sql .= ' AND t.exit_at <= ?';
+            $joinParams[] = $endUtc;
+        }
+        $sql .= ' WHERE a.user_id = ?';
+        $params = array_merge($subParams, $joinParams, [$userId]);
         if (!$includeInactive) {
             $sql .= ' AND a.is_active = 1';
         }
-        $params = [$userId];
         if ($provider !== null) {
             $sql .= ' AND a.provider = ?';
             $params[] = $provider;

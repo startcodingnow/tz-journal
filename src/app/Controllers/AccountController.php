@@ -34,13 +34,75 @@ class AccountController
         $userId = (int)$user['id'];
         $activeOnly = (string)($_GET['active'] ?? '1') !== '0';
 
+        $et = new \DateTimeZone('America/New_York');
+        $todayEt = (new \DateTimeImmutable('now', $et))->format('Y-m-d');
+        $presetLabels = ['today' => 'Today', '7d' => '7D', '30d' => '30D', 'mtd' => 'MTD', 'ytd' => 'YTD', 'all' => 'All'];
+        $presetParam = (string)($_GET['preset'] ?? '');
+        $fromRaw = trim((string)($_GET['from'] ?? ''));
+        $toRaw = trim((string)($_GET['to'] ?? ''));
+        $from = '';
+        $to = '';
+        $activePreset = 'all';
+        if ($fromRaw !== '' || $toRaw !== '') {
+            $from = valid_ymd($fromRaw) ? $fromRaw : '';
+            $to = valid_ymd($toRaw) ? $toRaw : '';
+            if ($from !== '' && $to !== '' && strcmp($from, $to) > 0) {
+                [$from, $to] = [$to, $from];
+                flash('error', 'The start date was after the end date — the range was swapped.');
+            }
+            $activePreset = ($from === '' && $to === '') ? 'all' : 'custom';
+        } elseif ($presetParam !== '' && isset($presetLabels[$presetParam])) {
+            $activePreset = $presetParam;
+            $bounds = dashboard_preset_bounds($presetParam, $todayEt);
+            if ($bounds !== null) {
+                [$from, $to] = $bounds;
+            }
+        }
+
+        $startUtc = null;
+        $endUtc = null;
+        if ($from !== '') {
+            $bounds = et_day_bounds_utc($from);
+            $startUtc = $bounds !== null ? $bounds[0] : null;
+        }
+        if ($to !== '') {
+            $bounds = et_day_bounds_utc($to);
+            $endUtc = $bounds !== null ? $bounds[1] : null;
+        }
+
+        if ($activePreset === 'all') {
+            $periodLabel = 'All-time';
+        } elseif ($activePreset === 'today') {
+            $periodLabel = 'Today (' . $todayEt . ' ET)';
+        } elseif ($activePreset === 'custom') {
+            $periodLabel = 'Period ' . ($from !== '' ? $from : 'start') . ' to ' . ($to !== '' ? $to : 'today') . ' (ET)';
+        } else {
+            $periodLabel = $presetLabels[$activePreset] . ' (' . $from . ' to ' . $to . ' ET)';
+        }
+
         $allProviders = Account::providersForUser($userId);
         $savedOrder = AccountProviderOrder::forUser($userId);
         $providerOrder = AccountPnl::providerOrder($allProviders, $savedOrder);
         $accounts = AccountPnl::sortAccounts(
-            Account::withStats($userId, null, !$activeOnly),
+            Account::withStats($userId, null, !$activeOnly, $startUtc, $endUtc),
             $providerOrder
         );
+
+        $returnQuery = [];
+        if (!$activeOnly) {
+            $returnQuery['active'] = '0';
+        }
+        if ($activePreset === 'custom') {
+            if ($from !== '') {
+                $returnQuery['from'] = $from;
+            }
+            if ($to !== '') {
+                $returnQuery['to'] = $to;
+            }
+        } elseif ($activePreset !== 'all') {
+            $returnQuery['preset'] = $activePreset;
+        }
+        $returnPath = '/accounts/pnl' . ($returnQuery ? '?' . http_build_query($returnQuery) : '');
 
         view('accounts/pnl', [
             'accounts' => $accounts,
@@ -48,6 +110,13 @@ class AccountController
             'summary' => AccountPnl::summarize($accounts),
             'providerOrder' => $providerOrder,
             'hasCustomOrder' => $savedOrder !== [],
+            'from' => $from,
+            'to' => $to,
+            'activePreset' => $activePreset,
+            'presetLabels' => $presetLabels,
+            'todayEt' => $todayEt,
+            'periodLabel' => $periodLabel,
+            'returnPath' => $returnPath,
         ]);
     }
 
@@ -58,8 +127,10 @@ class AccountController
         $userId = (int)$user['id'];
         verify_csrf();
 
-        $activeOnly = (string)($_POST['active'] ?? '1') !== '0';
-        $returnPath = '/accounts/pnl' . ($activeOnly ? '' : '?active=0');
+        $returnPath = (string)($_POST['return'] ?? '/accounts/pnl');
+        if (preg_match('#^/accounts/pnl(?:\?[^\r\n]*)?$#', $returnPath) !== 1) {
+            $returnPath = '/accounts/pnl';
+        }
         $action = (string)($_POST['action'] ?? 'move');
 
         if ($action === 'reset') {

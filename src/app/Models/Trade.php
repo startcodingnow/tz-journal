@@ -532,6 +532,43 @@ class Trade
     }
 
     /**
+     * Per-account realized summary inside a UTC exit window, optionally
+     * restricted to selected accounts / active accounts only.
+     *
+     * @return array<int, array{trades: int, gross_pnl: float, commission: float, net_pnl: float}>
+     */
+    public static function summaryByAccountBetweenUTC(
+        int $userId,
+        string $startUtc,
+        string $endUtc,
+        int|array $accountId = 0,
+        bool $activeOnly = false
+    ): array {
+        $sql = 'SELECT account_id, COUNT(*) AS trades,
+                    COALESCE(SUM(gross_pnl), 0) AS gross_pnl,
+                    COALESCE(SUM(commission), 0) AS commission,
+                    COALESCE(SUM(net_pnl), 0) AS net_pnl
+                FROM trades
+                WHERE user_id = ? AND is_open = 0 AND exit_at >= ? AND exit_at <= ?';
+        $params = [$userId, $startUtc, $endUtc];
+        $sql .= self::accountInSql($accountId, 'account_id', $params);
+        $sql .= self::activeAccountSql($activeOnly, 0);
+        $sql .= ' GROUP BY account_id';
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        $out = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $out[(int)$row['account_id']] = [
+                'trades' => (int)$row['trades'],
+                'gross_pnl' => round((float)$row['gross_pnl'], 2),
+                'commission' => round((float)$row['commission'], 2),
+                'net_pnl' => round((float)$row['net_pnl'], 2),
+            ];
+        }
+        return $out;
+    }
+
+    /**
      * Net / trades / wins per side over closed trades.
      *
      * @return array<string, array{net: float, trades: int, wins: int}>

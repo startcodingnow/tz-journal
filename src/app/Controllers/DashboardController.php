@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\Account;
+use App\Models\AccountProviderOrder;
 use App\Models\Trade;
+use App\Services\AccountPnl;
 
 class DashboardController
 {
@@ -190,6 +192,31 @@ class DashboardController
         $today = Trade::closedSummaryBetweenUTC($userId, $accountSel, $todayStartUtc, $todayEndUtc, $activeOnly);
         $monthToDate = Trade::closedSummaryBetweenUTC($userId, $accountSel, $monthStartUtc, $monthEndUtc, $activeOnly);
 
+        // Today-by-account overview (active/archived and selected-account aware).
+        $todayByAccount = [];
+        $todayByAccountTotals = ['trades' => 0, 'gross_pnl' => 0.0, 'commission' => 0.0, 'net_pnl' => 0.0];
+        $todaySummary = Trade::summaryByAccountBetweenUTC($userId, $todayStartUtc, $todayEndUtc, $accountSel, $activeOnly);
+        $overviewAccounts = Account::forUser($userId, !$activeOnly);
+        if ($accountSel) {
+            $overviewAccounts = array_values(array_filter(
+                $overviewAccounts,
+                static fn (array $a): bool => in_array((int)$a['id'], $accountSel, true)
+            ));
+        }
+        $providerOrder = AccountPnl::providerOrder(
+            Account::providersForUser($userId),
+            AccountProviderOrder::forUser($userId)
+        );
+        $overviewAccounts = AccountPnl::sortAccounts($overviewAccounts, $providerOrder);
+        foreach ($overviewAccounts as $a) {
+            $s = $todaySummary[(int)$a['id']] ?? ['trades' => 0, 'gross_pnl' => 0.0, 'commission' => 0.0, 'net_pnl' => 0.0];
+            $todayByAccount[] = array_merge($a, $s);
+            $todayByAccountTotals['trades'] += $s['trades'];
+            $todayByAccountTotals['gross_pnl'] = round($todayByAccountTotals['gross_pnl'] + $s['gross_pnl'], 2);
+            $todayByAccountTotals['commission'] = round($todayByAccountTotals['commission'] + $s['commission'], 2);
+            $todayByAccountTotals['net_pnl'] = round($todayByAccountTotals['net_pnl'] + $s['net_pnl'], 2);
+        }
+
         // Prop daily loss limits: realized net per account for today (ET).
         $limitRows = [];
         $limitAccounts = Account::withDailyLimits($userId, $accountSel);
@@ -273,6 +300,9 @@ class DashboardController
             'redDays' => $redDays,
             'today' => $today,
             'monthToDate' => $monthToDate,
+            'todayEt' => $todayEt,
+            'todayByAccount' => $todayByAccount,
+            'todayByAccountTotals' => $todayByAccountTotals,
             'bySide' => $bySide,
             'avgHoldSeconds' => $avgHoldSeconds,
             'recoveryFactor' => $recoveryFactor,
