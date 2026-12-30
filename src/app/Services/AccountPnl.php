@@ -21,6 +21,56 @@ class AccountPnl
     ];
 
     /**
+     * Column metadata for the Accounts P&L list (default order = array keys).
+     * Account is the locked first column.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function columns(): array
+    {
+        return [
+            'account' => ['label' => 'Account'],
+            'provider' => ['label' => 'Provider'],
+            'broker_account' => ['label' => 'Broker account'],
+            'gross_pnl' => [
+                'label' => 'Gross P&L',
+                'num' => true,
+                'tip' => 'Total gross result of closed trades before commissions: price move × point value × quantity, summed across the account.',
+            ],
+            'net_pnl' => [
+                'label' => 'Net P&L',
+                'num' => true,
+                'strong' => true,
+                'tip' => 'Total realized result after commissions: gross P&L minus commissions and extra per-side fees. This is the account\'s journal P&L.',
+            ],
+            'packages_pnl' => [
+                'label' => 'Packages P&L',
+                'num' => true,
+                'tip' => 'Sum of NinjaTrader chart trade-package results (TradePnL from the Charts page) for this account. Packages are tracked separately and are not included in Gross or Net P&L.',
+                'tip_pos' => 'below-left',
+            ],
+            'win_rate' => ['label' => 'Win rate', 'num' => true],
+            'w_l' => [
+                'label' => 'W / L',
+                'num' => true,
+                'tip' => 'Winning vs losing closed trades in this account: a trade with net P&L above $0 is a win, below $0 a loss; breakeven trades count in neither.',
+            ],
+            'closed' => ['label' => 'Closed', 'num' => true],
+            'min_balance' => [
+                'label' => 'Min balance',
+                'num' => true,
+                'tip' => 'Minimum Balance (MB) — current minimum balance floor for the account. Trailing floors move up as profits set new highs; update from the prop dashboard when it changes.',
+            ],
+            'dll' => [
+                'label' => 'DLL',
+                'num' => true,
+                'tip' => 'Daily Loss Limit — maximum loss allowed in one trading session. Hitting it is normally a soft breach: trading pauses until the next session, not an account failure.',
+            ],
+            'commissions' => ['label' => 'Commissions', 'num' => true],
+        ];
+    }
+
+    /**
      * @param array<int, array<string, mixed>> $accounts
      * @return array{
      *   accounts: int,

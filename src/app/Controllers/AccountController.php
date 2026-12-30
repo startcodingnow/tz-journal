@@ -8,8 +8,10 @@ use App\Models\AccountProviderOrder;
 use App\Models\AccountTransfer;
 use App\Models\Journal;
 use App\Models\ProviderOrder;
+use App\Models\UserTablePreference;
 use App\Services\AccountPnl;
 use App\Services\PropEvaluation;
+use App\Services\TableColumnLayout;
 use App\Services\Twr;
 
 class AccountController
@@ -104,6 +106,10 @@ class AccountController
         }
         $returnPath = '/accounts/pnl' . ($returnQuery ? '?' . http_build_query($returnQuery) : '');
 
+        $columnsMeta = AccountPnl::columns();
+        $savedColumns = UserTablePreference::get($userId, 'accounts_pnl', 'columns');
+        $columnLayout = TableColumnLayout::normalize($savedColumns, array_keys($columnsMeta), 'account');
+
         view('accounts/pnl', [
             'accounts' => $accounts,
             'activeOnly' => $activeOnly,
@@ -117,7 +123,51 @@ class AccountController
             'todayEt' => $todayEt,
             'periodLabel' => $periodLabel,
             'returnPath' => $returnPath,
+            'columnMeta' => $columnsMeta,
+            'columnLayout' => $columnLayout,
         ]);
+    }
+
+    /** Save or reset the user's Accounts P&L column order/visibility. */
+    public function updateColumns(): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $returnPath = (string)($_POST['return'] ?? '/accounts/pnl');
+        if (preg_match('#^/accounts/pnl(?:\?[^\r\n]*)?$#', $returnPath) !== 1) {
+            $returnPath = '/accounts/pnl';
+        }
+        $action = (string)($_POST['action'] ?? 'save');
+
+        if ($action === 'reset') {
+            UserTablePreference::forget($userId, 'accounts_pnl', 'columns');
+            flash('success', 'Column layout reset to default.');
+            redirect($returnPath);
+        }
+
+        $columnsMeta = AccountPnl::columns();
+        $orderRaw = (string)($_POST['order'] ?? '');
+        $visible = is_array($_POST['visible'] ?? null) ? $_POST['visible'] : [];
+        $saved = [];
+        $seen = [];
+        foreach (explode(',', $orderRaw) as $key) {
+            $key = trim($key);
+            if (!isset($columnsMeta[$key]) || isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $saved[] = ['key' => $key, 'visible' => !empty($visible[$key])];
+        }
+        if (!$saved) {
+            flash('error', 'Could not read the column order — nothing saved.');
+            redirect($returnPath);
+        }
+        $layout = TableColumnLayout::normalize($saved, array_keys($columnsMeta), 'account');
+        UserTablePreference::set($userId, 'accounts_pnl', 'columns', $layout);
+        flash('success', 'Column layout saved.');
+        redirect($returnPath);
     }
 
     /** Move a provider up/down or reset the Accounts P&L provider order. */
