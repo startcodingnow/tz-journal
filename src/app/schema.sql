@@ -51,6 +51,23 @@ CREATE TABLE IF NOT EXISTS accounts (
   CONSTRAINT fk_accounts_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
+-- Lead account timeline for copy trading. Each row starts a new lead-account
+-- period from its ET calendar date until the day before the next entry.
+CREATE TABLE IF NOT EXISTS account_lead_history (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  account_id INT UNSIGNED NOT NULL,
+  effective_from DATE NOT NULL,
+  note VARCHAR(255) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_lead_history_user_date (user_id, effective_from),
+  KEY idx_lead_history_account (account_id),
+  CONSTRAINT fk_lead_history_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_lead_history_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
 -- Per-user ordering of broker/prop providers on the Accounts P&L list.
 CREATE TABLE IF NOT EXISTS account_provider_order (
   user_id INT UNSIGNED NOT NULL,

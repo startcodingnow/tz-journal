@@ -11,6 +11,8 @@ require __DIR__ . '/../layout/header.php';
     </div>
 </div>
 
+<?php require __DIR__ . '/_lead_history.php'; ?>
+
 <section class="card" style="margin-bottom: 18px;">
     <div class="card-head"><h2>Add account manually</h2></div>
     <form method="post" action="<?= url('/accounts') ?>" class="card-body toolbar">

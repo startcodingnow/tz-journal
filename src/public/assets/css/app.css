@@ -418,6 +418,33 @@ input[type="date"]::-moz-calendar-picker-indicator:hover { opacity: 1; }
 .col-save-status { color: var(--accent); font-weight: 600; margin-right: 6px; }
 .col-save-status:empty { display: none; }
 
+/* Lead account history */
+.chip-lead {
+    color: var(--accent); border-color: rgba(34, 197, 94, .45); background: var(--accent-soft);
+    font-weight: 700; letter-spacing: .3px; text-transform: uppercase; font-size: 11px;
+}
+.lead-history-list { display: flex; flex-direction: column; gap: 8px; }
+.lead-history-item {
+    background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px;
+}
+.lead-history-item.is-current { border-color: rgba(34, 197, 94, .35); }
+.lead-history-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; flex: 1; min-width: 240px; }
+.lead-history-dates { color: var(--muted); white-space: nowrap; }
+.lead-history-account { font-weight: 600; }
+.lead-history-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.lead-history-actions form { margin: 0; }
+.lead-history-edit > summary { list-style: none; }
+.lead-history-edit > summary::-webkit-details-marker { display: none; }
+.lead-history-edit[open] { flex-basis: 100%; }
+.lead-history-edit[open] > summary { margin-bottom: 8px; }
+
+/* Trade Review */
+.review-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.review-lead-chip { display: inline-flex; align-items: center; gap: 6px; }
+.review-table { min-width: 1180px; }
+.review-note { max-width: 220px; white-space: normal; }
+
 /* Clickable table rows (trades list): pointer + hover affordance. */
 tr[data-href] { cursor: pointer; }
 tr[data-href]:hover td { background: rgba(35, 44, 64, 0.35); }

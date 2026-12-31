@@ -5,7 +5,10 @@ require __DIR__ . '/../layout/header.php';
 ?>
 <div class="page-head">
     <h1>Insights</h1>
-    <span class="muted">Auto-generated from your closed trades &middot; all times ET &middot; USD</span>
+    <div class="card-actions">
+        <span class="muted">Auto-generated from your closed trades &middot; all times ET &middot; USD</span>
+        <a class="btn btn-sm" href="<?= url('/review') ?>">Best &amp; worst trades &rarr;</a>
+    </div>
 </div>
 
 <section class="card" style="margin-bottom: 18px;">

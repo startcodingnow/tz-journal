@@ -8,6 +8,7 @@ $acctAllInFee = $acctBaseFee + 0.55;
                 <h2><?= e($a['name']) ?></h2>
                 <span style="display: flex; align-items: center; gap: 8px;">
                     <span class="chip"><?= e($a['provider']) ?></span>
+                    <?php if ((int)($currentLeadId ?? 0) === (int)$a['id']): ?><span class="chip chip-lead" title="Current copy-trading lead account">Lead</span><?php endif; ?>
                     <?php if (($a['account_status'] ?? 'active') !== 'active'): ?><?= acct_status_chip((string)$a['account_status']) ?><?php endif; ?>
                     <form method="post" action="<?= url('/accounts/' . (int)$a['id'] . '/toggle-active') ?>">
                         <?= csrf_field() ?>

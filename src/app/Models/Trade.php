@@ -406,6 +406,44 @@ class Trade
     }
 
     /**
+     * Closed trades of one account inside an optional UTC exit window, with
+     * instrument, account and tag details for the Trade Review tables.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function closedForReview(
+        int $userId,
+        int $accountId,
+        ?string $startUtc = null,
+        ?string $endUtc = null
+    ): array {
+        $sql = "SELECT t.id, t.account_id, t.instrument_id, t.raw_symbol, t.side, t.quantity,
+                       t.entry_price, t.exit_price, t.entry_at, t.exit_at, t.stop_price,
+                       t.points, t.gross_pnl, t.commission, t.net_pnl, t.r_multiple,
+                       t.notes, i.symbol, a.name AS account_name, a.provider,
+                       (SELECT GROUP_CONCAT(tg.name ORDER BY tg.name SEPARATOR ', ')
+                        FROM trade_tags tt JOIN tags tg ON tg.id = tt.tag_id
+                        WHERE tt.trade_id = t.id) AS tags
+                FROM trades t
+                JOIN instruments i ON i.id = t.instrument_id
+                JOIN accounts a ON a.id = t.account_id
+                WHERE t.user_id = ? AND t.account_id = ? AND t.is_open = 0";
+        $params = [$userId, $accountId];
+        if ($startUtc !== null) {
+            $sql .= ' AND t.exit_at >= ?';
+            $params[] = $startUtc;
+        }
+        if ($endUtc !== null) {
+            $sql .= ' AND t.exit_at <= ?';
+            $params[] = $endUtc;
+        }
+        $sql .= ' ORDER BY t.exit_at ASC, t.id ASC';
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
      * Realized net per account inside a UTC window (prop daily limits).
      *
      * @return array<int, float> account_id => net

@@ -4,25 +4,119 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\Account;
+use App\Models\AccountLeadHistory;
 use App\Models\AccountProviderOrder;
 use App\Models\AccountTransfer;
 use App\Models\Journal;
 use App\Models\ProviderOrder;
 use App\Models\UserTablePreference;
 use App\Services\AccountPnl;
+use App\Services\LeadTimeline;
 use App\Services\PropEvaluation;
 use App\Services\TableColumnLayout;
 use App\Services\Twr;
 
 class AccountController
 {
-    /** Overview: one card per broker provider. */
+    /** Overview: one card per broker provider + lead-account history. */
     public function index(): void
     {
         $user = require_login();
+        $userId = (int)$user['id'];
+        $et = new \DateTimeZone('America/New_York');
+        $todayEt = (new \DateTimeImmutable('now', $et))->format('Y-m-d');
+        $leadHistory = LeadTimeline::decorate(AccountLeadHistory::forUser($userId));
         view('accounts/index', [
-            'providers' => Account::providersWithStats((int)$user['id']),
+            'providers' => Account::providersWithStats($userId),
+            'leadHistory' => $leadHistory,
+            'currentLead' => LeadTimeline::current($leadHistory),
+            'accounts' => Account::forUser($userId, true),
+            'todayEt' => $todayEt,
         ]);
+    }
+
+    /** Add a lead-account timeline entry (ET effective date). */
+    public function storeLeadHistory(): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $accountId = (int)($_POST['account_id'] ?? 0);
+        $effectiveFrom = trim((string)($_POST['effective_from'] ?? ''));
+        $note = trim((string)($_POST['note'] ?? ''));
+        $et = new \DateTimeZone('America/New_York');
+        $todayEt = (new \DateTimeImmutable('now', $et))->format('Y-m-d');
+
+        if (!$accountId || !Account::findForUser($userId, $accountId)) {
+            flash('error', 'Choose one of your accounts.');
+            redirect('/accounts#lead-history');
+        }
+        if (!valid_ymd($effectiveFrom)) {
+            flash('error', 'Enter a valid effective date (YYYY-MM-DD).');
+            redirect('/accounts#lead-history');
+        }
+        if (strcmp($effectiveFrom, $todayEt) > 0) {
+            flash('error', 'Lead history dates cannot be in the future.');
+            redirect('/accounts#lead-history');
+        }
+        if (AccountLeadHistory::findByDate($userId, $effectiveFrom)) {
+            flash('error', 'A lead history entry already exists for ' . $effectiveFrom . ' — edit that entry instead.');
+            redirect('/accounts#lead-history');
+        }
+        AccountLeadHistory::create($userId, $accountId, $effectiveFrom, $note !== '' ? mb_substr($note, 0, 255) : null);
+        flash('success', 'Lead account history entry added.');
+        redirect('/accounts#lead-history');
+    }
+
+    /** Edit one lead-account timeline entry. */
+    public function updateLeadHistory(string $id): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $entry = AccountLeadHistory::findForUser($userId, (int)$id);
+        if (!$entry) {
+            flash('error', 'Lead history entry not found.');
+            redirect('/accounts#lead-history');
+        }
+        $accountId = (int)($_POST['account_id'] ?? 0);
+        $effectiveFrom = trim((string)($_POST['effective_from'] ?? ''));
+        $note = trim((string)($_POST['note'] ?? ''));
+        $et = new \DateTimeZone('America/New_York');
+        $todayEt = (new \DateTimeImmutable('now', $et))->format('Y-m-d');
+
+        if (!$accountId || !Account::findForUser($userId, $accountId)) {
+            flash('error', 'Choose one of your accounts.');
+            redirect('/accounts#lead-history');
+        }
+        if (!valid_ymd($effectiveFrom) || strcmp($effectiveFrom, $todayEt) > 0) {
+            flash('error', 'Enter a valid effective date that is not in the future.');
+            redirect('/accounts#lead-history');
+        }
+        if (AccountLeadHistory::findByDate($userId, $effectiveFrom, (int)$entry['id'])) {
+            flash('error', 'Another lead history entry already exists for ' . $effectiveFrom . '.');
+            redirect('/accounts#lead-history');
+        }
+        AccountLeadHistory::update($userId, (int)$entry['id'], $accountId, $effectiveFrom, $note !== '' ? mb_substr($note, 0, 255) : null);
+        flash('success', 'Lead account history entry updated.');
+        redirect('/accounts#lead-history');
+    }
+
+    /** Delete one lead-account timeline entry. */
+    public function deleteLeadHistory(string $id): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        if (!AccountLeadHistory::delete($userId, (int)$id)) {
+            flash('error', 'Lead history entry not found.');
+        } else {
+            flash('success', 'Lead account history entry removed.');
+        }
+        redirect('/accounts#lead-history');
     }
 
     /**
@@ -283,11 +377,15 @@ class AccountController
             }
         }
 
+        $leadHistory = LeadTimeline::decorate(AccountLeadHistory::forUser($userId));
+        $currentLead = LeadTimeline::current($leadHistory);
+
         view('accounts/provider', [
             'provider' => $provider,
             'accounts' => $active,
             'archived' => $archived,
             'showArchived' => $showArchived,
+            'currentLeadId' => $currentLead !== null ? (int)$currentLead['account_id'] : 0,
             'transfers' => \App\Models\AccountTransfer::forAccounts((int)$user['id'], $accountIds),
             'twrByAccount' => $twrByAccount,
             'totalTrades' => array_sum(array_map(static fn ($n) => (int)$n, array_column($active, 'trades'))),

@@ -23,7 +23,7 @@ $u = auth();
                 $path = substr($path, strlen($base));
             }
             $path = $path ?: '/';
-            $links = ['/' => 'Dashboard', '/calendar' => 'Calendar', '/insights' => 'Insights', '/charts' => 'Charts', '/trades' => 'Trades', '/import' => 'Import', '/accounts' => 'Accounts', '/export' => 'Export'];
+            $links = ['/' => 'Dashboard', '/calendar' => 'Calendar', '/insights' => 'Insights', '/review' => 'Review', '/charts' => 'Charts', '/trades' => 'Trades', '/import' => 'Import', '/accounts' => 'Accounts', '/export' => 'Export'];
             if ($u['role'] === 'admin') {
                 $links['/admin'] = 'Admin';
             }
