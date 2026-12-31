@@ -426,8 +426,146 @@ $worstTrade = $summary['worst_trade'] ?? null;
         });
     });
 
-    /* Direct drag-and-drop reordering on table headers (syncs all Review tables). */
     if (!tables.length) return;
+
+    /* Click-to-sort client-side (no reload, so the page keeps its scroll position). */
+    var stringSortCols = { closed: true, account: true, symbol: true, side: true, tags: true, notes: true };
+    var defaultAscCols = { account: true, symbol: true, side: true, tags: true, notes: true, rank: true };
+    function defaultDir(key) { return defaultAscCols[key] ? 'asc' : 'desc'; }
+    var sortStates = {};
+    tables.forEach(function (table) {
+        var key = table.id === 'reviewTable-worst' ? 'worst' : 'best';
+        sortStates[key] = {
+            sort: table.dataset.sortKey || 'net_pnl',
+            dir: table.dataset.sortDir || (key === 'worst' ? 'asc' : 'desc')
+        };
+    });
+
+    function sortCell(row, key) {
+        var td = row.querySelector('td[data-col-key="' + key + '"]');
+        if (!td || td.dataset.sortNull === '1') return { isNull: true, value: '' };
+        return { isNull: false, value: td.dataset.sortValue || '' };
+    }
+    function sortTableRows(table, key, dir) {
+        var tbody = table.querySelector('tbody');
+        if (!tbody) return;
+        var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr'));
+        rows.sort(function (a, b) {
+            var ca = sortCell(a, key);
+            var cb = sortCell(b, key);
+            if (ca.isNull && cb.isNull) return parseInt(a.dataset.tradeId || '0', 10) - parseInt(b.dataset.tradeId || '0', 10);
+            if (ca.isNull) return 1;
+            if (cb.isNull) return -1;
+            var cmp;
+            if (stringSortCols[key]) {
+                cmp = ca.value.toLowerCase().localeCompare(cb.value.toLowerCase());
+            } else {
+                var na = parseFloat(ca.value);
+                var nb = parseFloat(cb.value);
+                if (isNaN(na)) na = 0;
+                if (isNaN(nb)) nb = 0;
+                cmp = na < nb ? -1 : (na > nb ? 1 : 0);
+            }
+            if (cmp !== 0) return dir === 'desc' ? -cmp : cmp;
+            return parseInt(a.dataset.tradeId || '0', 10) - parseInt(b.dataset.tradeId || '0', 10);
+        });
+        rows.forEach(function (row) { tbody.appendChild(row); });
+    }
+    function updateHeaderIndicators(table, state) {
+        Array.prototype.slice.call(table.querySelectorAll('thead th[data-col-key]')).forEach(function (th) {
+            var link = th.querySelector('.th-sort');
+            if (!link) return;
+            var ind = link.querySelector('.sort-ind');
+            if (th.dataset.colKey === state.sort) {
+                link.classList.add('active');
+                th.setAttribute('aria-sort', state.dir === 'asc' ? 'ascending' : 'descending');
+                if (!ind) {
+                    ind = document.createElement('span');
+                    ind.className = 'sort-ind';
+                    ind.setAttribute('aria-hidden', 'true');
+                    link.appendChild(ind);
+                }
+                ind.textContent = state.dir === 'asc' ? '\u25B2' : '\u25BC';
+            } else {
+                link.classList.remove('active');
+                th.removeAttribute('aria-sort');
+                if (ind) ind.remove();
+            }
+        });
+    }
+    function setStateParams(u) {
+        Object.keys(sortStates).forEach(function (tk) {
+            u.searchParams.set(tk + '_sort', sortStates[tk].sort);
+            u.searchParams.set(tk + '_dir', sortStates[tk].dir);
+        });
+    }
+    function updateBrowserUrl() {
+        try {
+            var u = new URL(window.location.href);
+            setStateParams(u);
+            window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+        } catch (_) {}
+    }
+    function syncAllLinks() {
+        Array.prototype.slice.call(document.querySelectorAll('table.review-table .th-sort')).forEach(function (a) {
+            var table = a.closest('table.review-table');
+            var th = a.closest('th[data-col-key]');
+            if (!table || !th) return;
+            var tk = table.id === 'reviewTable-worst' ? 'worst' : 'best';
+            var key = th.dataset.colKey;
+            var u = new URL(a.getAttribute('href'), window.location.origin);
+            Object.keys(sortStates).forEach(function (stateKey) {
+                var st = sortStates[stateKey];
+                if (stateKey === tk) {
+                    u.searchParams.set(stateKey + '_sort', key);
+                    u.searchParams.set(stateKey + '_dir', st.sort === key ? (st.dir === 'asc' ? 'desc' : 'asc') : defaultDir(key));
+                } else {
+                    u.searchParams.set(stateKey + '_sort', st.sort);
+                    u.searchParams.set(stateKey + '_dir', st.dir);
+                }
+            });
+            a.setAttribute('href', u.pathname + u.search + u.hash);
+        });
+        Array.prototype.slice.call(document.querySelectorAll('.quick-range-btns a')).forEach(function (a) {
+            var u = new URL(a.getAttribute('href'), window.location.origin);
+            setStateParams(u);
+            a.setAttribute('href', u.pathname + u.search + u.hash);
+        });
+        Array.prototype.slice.call(document.querySelectorAll('input[name="best_sort"], input[name="best_dir"], input[name="worst_sort"], input[name="worst_dir"]')).forEach(function (inp) {
+            var isDir = inp.name.slice(-4) === '_dir';
+            var tk = inp.name.slice(0, 5) === 'worst' ? 'worst' : 'best';
+            inp.value = isDir ? sortStates[tk].dir : sortStates[tk].sort;
+        });
+        var returnInput = form.querySelector('input[name="return"]');
+        if (returnInput) {
+            var ru = new URL(returnInput.value, window.location.origin);
+            setStateParams(ru);
+            returnInput.value = ru.pathname + ru.search + ru.hash;
+        }
+    }
+    Array.prototype.slice.call(document.querySelectorAll('table.review-table .th-sort')).forEach(function (link) {
+        link.addEventListener('click', function (e) {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            var table = link.closest('table.review-table');
+            var th = link.closest('th[data-col-key]');
+            if (!table || !th) return;
+            e.preventDefault();
+            var tk = table.id === 'reviewTable-worst' ? 'worst' : 'best';
+            var key = th.dataset.colKey;
+            var st = sortStates[tk];
+            var newDir = st.sort === key ? (st.dir === 'asc' ? 'desc' : 'asc') : defaultDir(key);
+            st.sort = key;
+            st.dir = newDir;
+            table.dataset.sortKey = key;
+            table.dataset.sortDir = newDir;
+            sortTableRows(table, key, newDir);
+            updateHeaderIndicators(table, st);
+            updateBrowserUrl();
+            syncAllLinks();
+        });
+    });
+
+    /* Direct drag-and-drop reordering on table headers (syncs all Review tables). */
     var headerDragKey = null;
     var headerDrop = null;
 
