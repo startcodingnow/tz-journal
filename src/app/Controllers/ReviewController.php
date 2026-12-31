@@ -5,7 +5,9 @@ namespace App\Controllers;
 
 use App\Models\AccountLeadHistory;
 use App\Models\Trade;
+use App\Models\UserTablePreference;
 use App\Services\LeadTimeline;
+use App\Services\TableColumnLayout;
 use App\Services\TradeReview;
 
 /**
@@ -22,6 +24,33 @@ class ReviewController
         'ytd' => 'YTD',
         'all' => 'All',
     ];
+
+    /**
+     * Review table column metadata in the user-requested default order.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function columns(): array
+    {
+        return [
+            'closed' => ['label' => 'Closed'],
+            'account' => ['label' => 'Account'],
+            'symbol' => ['label' => 'Symbol'],
+            'side' => ['label' => 'Side'],
+            'qty' => ['label' => 'QTY', 'num' => true],
+            'points' => ['label' => 'Points', 'num' => true],
+            'entry' => ['label' => 'Entry', 'num' => true],
+            'exit' => ['label' => 'Exit', 'num' => true],
+            'duration' => ['label' => 'Duration', 'num' => true],
+            'net_pnl' => ['label' => 'Net P&L', 'num' => true, 'strong' => true],
+            'commissions' => ['label' => 'Comm.', 'num' => true],
+            'gross_pnl' => ['label' => 'Gross', 'num' => true],
+            'r_multiple' => ['label' => 'R', 'num' => true],
+            'tags' => ['label' => 'Tags'],
+            'notes' => ['label' => 'Notes'],
+            'rank' => ['label' => '#', 'num' => true],
+        ];
+    }
 
     public function index(): void
     {
@@ -138,12 +167,54 @@ class ReviewController
             }
         }
 
+        $columnsMeta = self::columns();
+        $bestSortRaw = (string)($_GET['best_sort'] ?? '');
+        $bestSortValid = $bestSortRaw !== '' && isset($columnsMeta[$bestSortRaw]);
+        $bestSort = $bestSortValid ? $bestSortRaw : 'net_pnl';
+        $bestDirRaw = (string)($_GET['best_dir'] ?? '');
+        $bestDir = in_array($bestDirRaw, ['asc', 'desc'], true)
+            ? $bestDirRaw
+            : ($bestSortValid ? TradeReview::defaultDir($bestSort) : 'desc');
+
+        $worstSortRaw = (string)($_GET['worst_sort'] ?? '');
+        $worstSortValid = $worstSortRaw !== '' && isset($columnsMeta[$worstSortRaw]);
+        $worstSort = $worstSortValid ? $worstSortRaw : 'net_pnl';
+        $worstDirRaw = (string)($_GET['worst_dir'] ?? '');
+        $worstDir = in_array($worstDirRaw, ['asc', 'desc'], true)
+            ? $worstDirRaw
+            : ($worstSortValid ? TradeReview::defaultDir($worstSort) : 'asc');
+
         $analysis = TradeReview::analyze($trades, $limit);
-        $segmentAccountIds = array_values(array_unique(array_map(
-            static fn (array $s): int => (int)$s['account_id'],
-            $segments
-        )));
-        $showAccountColumn = $scopeAccountId === 0 && count($segmentAccountIds) > 1;
+        $bestRows = TradeReview::sortRows($analysis['best'], $bestSort, $bestDir);
+        $worstRows = TradeReview::sortRows($analysis['worst'], $worstSort, $worstDir);
+
+        $savedColumns = UserTablePreference::get($userId, 'review_trades', 'columns');
+        $columnLayout = TableColumnLayout::normalize($savedColumns, array_keys($columnsMeta));
+
+        $baseQuery = [];
+        if ($activePreset === 'custom') {
+            if ($from !== '') {
+                $baseQuery['from'] = $from;
+            }
+            if ($to !== '') {
+                $baseQuery['to'] = $to;
+            }
+        } else {
+            $baseQuery['preset'] = $activePreset;
+        }
+        if ($scopeAccountId > 0) {
+            $baseQuery['scope'] = 'account_' . $scopeAccountId;
+        }
+        if ($limit !== 10) {
+            $baseQuery['n'] = (string)$limit;
+        }
+        $returnQuery = array_merge($baseQuery, [
+            'best_sort' => $bestSort,
+            'best_dir' => $bestDir,
+            'worst_sort' => $worstSort,
+            'worst_dir' => $worstDir,
+        ]);
+        $returnPath = '/review?' . http_build_query($returnQuery);
 
         view('review/index', [
             'leadHistory' => $timeline,
@@ -152,7 +223,6 @@ class ReviewController
             'scopeAccountId' => $scopeAccountId,
             'scopeKey' => $scopeKey,
             'segments' => $segments,
-            'showAccountColumn' => $showAccountColumn,
             'uncoveredBefore' => $uncoveredBefore,
             'presetLabels' => self::PRESET_LABELS,
             'activePreset' => $activePreset,
@@ -163,8 +233,82 @@ class ReviewController
             'limit' => $limit,
             'limits' => TradeReview::LIMITS,
             'summary' => $analysis['summary'],
-            'best' => $analysis['best'],
-            'worst' => $analysis['worst'],
+            'best' => $bestRows,
+            'worst' => $worstRows,
+            'bestSort' => $bestSort,
+            'bestDir' => $bestDir,
+            'worstSort' => $worstSort,
+            'worstDir' => $worstDir,
+            'baseQuery' => $baseQuery,
+            'columnMeta' => $columnsMeta,
+            'columnLayout' => $columnLayout,
+            'returnPath' => $returnPath,
         ]);
+    }
+
+    /** Save or reset the user's Review column order/visibility. */
+    public function updateColumns(): void
+    {
+        $user = require_login();
+        $userId = (int)$user['id'];
+        verify_csrf();
+
+        $returnPath = (string)($_POST['return'] ?? '/review');
+        if (preg_match('#^/review(?:\?[^\r\n]*)?$#', $returnPath) !== 1) {
+            $returnPath = '/review';
+        }
+        $action = (string)($_POST['action'] ?? 'save');
+        $wantsJson = (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest')
+            || str_contains((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+
+        if ($action === 'reset') {
+            UserTablePreference::forget($userId, 'review_trades', 'columns');
+            if ($wantsJson) {
+                header('Content-Type: application/json');
+                echo json_encode(['ok' => true]);
+                return;
+            }
+            flash('success', 'Review column layout reset to default.');
+            redirect($returnPath);
+        }
+
+        $columnsMeta = self::columns();
+        $orderRaw = (string)($_POST['order'] ?? '');
+        $visible = is_array($_POST['visible'] ?? null) ? $_POST['visible'] : [];
+        $saved = [];
+        $seen = [];
+        $visibleCount = 0;
+        foreach (explode(',', $orderRaw) as $key) {
+            $key = trim($key);
+            if (!isset($columnsMeta[$key]) || isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $isVisible = !empty($visible[$key]);
+            if ($isVisible) {
+                $visibleCount++;
+            }
+            $saved[] = ['key' => $key, 'visible' => $isVisible];
+        }
+        if (!$saved || $visibleCount === 0) {
+            $message = !$saved ? 'Could not read the column order.' : 'Keep at least one column visible.';
+            if ($wantsJson) {
+                http_response_code(422);
+                header('Content-Type: application/json');
+                echo json_encode(['ok' => false, 'error' => $message]);
+                return;
+            }
+            flash('error', $message . ' Nothing saved.');
+            redirect($returnPath);
+        }
+        $layout = TableColumnLayout::normalize($saved, array_keys($columnsMeta));
+        UserTablePreference::set($userId, 'review_trades', 'columns', $layout);
+        if ($wantsJson) {
+            header('Content-Type: application/json');
+            echo json_encode(['ok' => true, 'layout' => $layout]);
+            return;
+        }
+        flash('success', 'Review column layout saved.');
+        redirect($returnPath);
     }
 }

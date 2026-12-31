@@ -442,8 +442,25 @@ input[type="date"]::-moz-calendar-picker-indicator:hover { opacity: 1; }
 /* Trade Review */
 .review-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
 .review-lead-chip { display: inline-flex; align-items: center; gap: 6px; }
-.review-table { min-width: 1180px; }
+.review-table { min-width: 1240px; }
 .review-note { max-width: 220px; white-space: normal; }
+.review-table th.review-col-header { cursor: grab; }
+.review-table th.review-col-header:hover { color: var(--text); }
+.review-table th.review-col-header.dragging { opacity: .35; }
+.review-table th.col-drop-before { box-shadow: inset 3px 0 0 var(--accent); }
+.review-table th.col-drop-after { box-shadow: inset -3px 0 0 var(--accent); }
+.review-table .review-action-col,
+.review-table .review-action-cell { width: 1%; text-align: right; }
+.review-table .sort-ind { font-size: 10px; margin-left: 2px; color: var(--accent); }
+.toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 100;
+    background: var(--panel-2); border: 1px solid var(--accent); color: var(--text);
+    padding: 9px 14px; border-radius: 8px; font-size: 13px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+    opacity: 0; transform: translateY(6px); pointer-events: none;
+    transition: opacity .15s ease, transform .15s ease;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
 
 /* Clickable table rows (trades list): pointer + hover affordance. */
 tr[data-href] { cursor: pointer; }

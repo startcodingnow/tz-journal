@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use App\Controllers\ReviewController;
 use App\Services\LeadTimeline;
 use App\Services\TradeReview;
 
@@ -76,4 +77,38 @@ test('trade review handles empty trades', function () {
     expect_null($result['summary']['best_trade'], 'no best trade');
     expect_eq($result['best'], [], 'no best rows');
     expect_eq($result['worst'], [], 'no worst rows');
+});
+
+test('review default column order and remaining columns', function () {
+    expect_eq(array_keys(ReviewController::columns()), [
+        'closed', 'account', 'symbol', 'side', 'qty', 'points', 'entry', 'exit',
+        'duration', 'net_pnl', 'commissions', 'gross_pnl', 'r_multiple', 'tags',
+        'notes', 'rank',
+    ], 'review default column order');
+    expect_eq(\App\Services\TableColumnLayout::normalize(
+        [['key' => 'net_pnl', 'visible' => true], ['key' => 'closed', 'visible' => false]],
+        array_keys(ReviewController::columns())
+    )[0]['key'], 'net_pnl', 'saved review order respected');
+});
+
+test('trade review sorts any column ascending/descending with sensible first direction', function () {
+    expect_eq(TradeReview::defaultDir('net_pnl'), 'desc', 'numeric defaults descending');
+    expect_eq(TradeReview::defaultDir('closed'), 'desc', 'latest closed first');
+    expect_eq(TradeReview::defaultDir('symbol'), 'asc', 'text defaults ascending');
+    expect_eq(TradeReview::defaultDir('account'), 'asc', 'account ascending');
+
+    $rows = [
+        ['id' => 1, 'exit_at' => '2026-12-03 15:00:00', 'account_name' => 'Zeta', 'symbol' => 'MNQ', 'net_pnl' => 50.0, 'r_multiple' => null],
+        ['id' => 2, 'exit_at' => '2026-12-01 14:00:00', 'account_name' => 'Alpha', 'symbol' => 'MNQ', 'net_pnl' => -10.0, 'r_multiple' => 1.5],
+        ['id' => 3, 'exit_at' => '2026-12-02 16:00:00', 'account_name' => 'Alpha', 'symbol' => 'MES', 'net_pnl' => 25.0, 'r_multiple' => null],
+    ];
+    expect_eq(array_column(TradeReview::sortRows($rows, 'closed', 'asc'), 'id'), [2, 3, 1], 'closed asc');
+    expect_eq(array_column(TradeReview::sortRows($rows, 'closed', 'desc'), 'id'), [1, 3, 2], 'closed desc');
+    expect_eq(array_column(TradeReview::sortRows($rows, 'account', 'asc'), 'id'), [2, 3, 1], 'account asc then stable id tie');
+    expect_eq(array_column(TradeReview::sortRows($rows, 'net_pnl', 'desc'), 'id'), [1, 3, 2], 'net desc');
+    expect_eq(array_column(TradeReview::sortRows($rows, 'r_multiple', 'desc'), 'id'), [2, 1, 3], 'R desc with nulls last');
+    expect_eq(array_column(TradeReview::sortRows($rows, 'r_multiple', 'asc'), 'id'), [2, 1, 3], 'R asc keeps nulls last');
+    $analyzed = TradeReview::analyze($rows, 2);
+    expect_eq($analyzed['best'][0]['rank'], 1, 'best rows carry rank');
+    expect_eq($analyzed['worst'][0]['rank'], 1, 'worst rows carry rank');
 });

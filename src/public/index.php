@@ -22,6 +22,7 @@ $router->get('/calendar', ['App\Controllers\CalendarController', 'index']);
 $router->post('/calendar/day-note', ['App\Controllers\CalendarController', 'storeNote']);
 $router->get('/insights', ['App\Controllers\InsightsController', 'index']);
 $router->get('/review', ['App\Controllers\ReviewController', 'index']);
+$router->post('/review/columns', ['App\Controllers\ReviewController', 'updateColumns']);
 $router->get('/charts', ['App\Controllers\ChartController', 'index']);
 $router->get('/charts/bars', ['App\Controllers\ChartController', 'bars']);
 $router->get('/charts/trade/{id}', ['App\Controllers\ChartController', 'trade']);
