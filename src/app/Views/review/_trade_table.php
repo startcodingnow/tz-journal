@@ -42,7 +42,10 @@ $sortUrl = $sortUrl ?? static fn (string $table, string $key): string => '#';
             <tr data-trade-id="<?= (int)$t['id'] ?>">
                 <?php foreach ($visibleColumns as $colKey): ?>
                     <?php if ($colKey === 'closed'): ?>
-                        <td data-col-key="closed" data-sort-value="<?= e((string)($t['exit_at'] ?? '')) ?>" class="mono small"><?= e(ny_time($t['exit_at'] ?? null, 'M j, Y H:i')) ?></td>
+                        <td data-col-key="closed" data-sort-value="<?= e((string)($t['exit_at'] ?? '')) ?>" class="mono small">
+                            <a href="<?= e(url('/charts/trade/' . (int)$t['id'])) ?>" target="_blank" rel="noopener noreferrer"
+                               title="Open chart in a new tab"><?= e(ny_time($t['exit_at'] ?? null, 'M j, Y H:i')) ?></a>
+                        </td>
                     <?php elseif ($colKey === 'account'): ?>
                         <td data-col-key="account" data-sort-value="<?= e((string)($t['account_name'] ?? '')) ?>"><?= e($t['account_name'] ?? '') ?></td>
                     <?php elseif ($colKey === 'symbol'): ?>
