@@ -95,6 +95,9 @@ $stepsLabel = static function (array $steps): string {
                         <th>Projected pass</th>
                         <th class="num">Payouts</th>
                         <th class="num">End balance</th>
+                        <th class="num">Locked floor <?= info_tip('Locked Max Loss Limit / floor after the account is funded (50K Flex: $50,100; 25K LDI: $25,100). Shown only after funding.', 'below-left') ?></th>
+                        <th class="num">Cushion <?= info_tip('End balance minus the locked floor — the drawdown room remaining after funding.', 'below-left') ?></th>
+                        <th class="num">Payout capacity <?= info_tip('Maximum amount requestable at the end of the horizon. Flex: min($2,000, 50% × (balance − $50,000)) with 5 × $150 winning days, positive cycle profit and $500 minimum. LDI: balance above the $26,100 buffer, minimum $500.', 'below-left') ?></th>
                         <th>Sample</th>
                     </tr>
                     </thead>
@@ -116,6 +119,10 @@ $stepsLabel = static function (array $steps): string {
                         $finalLabel = (string)($a['plan_label'] ?? '');
                         $targetBalance = $a['target_balance'];
                         $remaining = $a['remaining_target'];
+                        $lockedFloor = $a['locked_floor'] ?? null;
+                        $cushion = $a['drawdown_cushion'] ?? null;
+                        $capacity = $a['payout_capacity'] ?? null;
+                        $capacityReason = (string)($a['payout_capacity_reason'] ?? '');
                         ?>
                         <tr>
                             <td>
@@ -183,6 +190,25 @@ $stepsLabel = static function (array $steps): string {
                                 <?php endif; ?>
                             </td>
                             <td class="num"><?= $endBalance !== null ? fmt_money($endBalance) : '<span class="muted">&mdash;</span>' ?></td>
+                            <td class="num">
+                                <?= $lockedFloor !== null ? fmt_money($lockedFloor) : '<span class="muted">&mdash;</span>' ?>
+                            </td>
+                            <td class="num">
+                                <?= $cushion !== null ? fmt_money($cushion) : '<span class="muted">&mdash;</span>' ?>
+                            </td>
+                            <td class="num">
+                                <?php if ($capacity !== null): ?>
+                                    <?= fmt_money($capacity) ?>
+                                    <?php if ($capacityReason !== ''): ?>
+                                        <div class="muted small"><?= e($capacityReason) ?></div>
+                                    <?php endif; ?>
+                                <?php else: ?>
+                                    <span class="muted">&mdash;</span>
+                                    <?php if ($capacityReason !== ''): ?>
+                                        <div class="muted small"><?= e($capacityReason) ?></div>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            </td>
                             <td class="muted small">
                                 <?= e((string)($a['series_source'] === 'own' ? 'own' : ($a['series_source'] === 'pooled' ? 'pooled' : 'none'))) ?>
                                 &middot; <?= (int)($a['series_days'] ?? 0) ?> day<?= (int)($a['series_days'] ?? 0) === 1 ? '' : 's' ?>
@@ -207,6 +233,7 @@ $stepsLabel = static function (array $steps): string {
                         <th class="num">Live balance</th>
                         <th class="num">Prop balances</th>
                         <th class="num">Total balance</th>
+                        <th class="num">Payout capacity <?= info_tip('Sum of per-account requestable payout capacity at month-end (funded accounts only). This is rule-limited, not the account balance.', 'below-left') ?></th>
                         <th class="num">Payouts gross</th>
                         <th class="num">Net to you</th>
                     </tr>
@@ -225,6 +252,7 @@ $stepsLabel = static function (array $steps): string {
                             <td class="num"><?= fmt_money($m['live'] ?? 0) ?></td>
                             <td class="num"><?= fmt_money($m['prop'] ?? 0) ?></td>
                             <td class="num"><strong><?= fmt_money($m['total'] ?? 0) ?></strong></td>
+                            <td class="num <?= (float)($m['payout_capacity'] ?? 0) > 0 ? 'pos' : 'muted' ?>"><?= fmt_money($m['payout_capacity'] ?? 0) ?></td>
                             <td class="num <?= (float)($m['payouts_gross'] ?? 0) > 0 ? 'pos' : 'muted' ?>">
                                 <?= (float)($m['payouts_gross'] ?? 0) > 0 ? fmt_money($m['payouts_gross']) : '&mdash;' ?>
                             </td>

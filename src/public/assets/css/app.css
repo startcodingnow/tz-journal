@@ -777,7 +777,7 @@ body.chart-fs .chart-panel {
 .proj-step .field span { font-size: 11px; margin-bottom: 4px; }
 .proj-step .field input, .proj-step .field select { width: 100%; }
 .proj-remove-step { padding: 6px 8px; font-size: 16px; line-height: 1; }
-.projection-accounts-table { min-width: 1120px; }
+.projection-accounts-table { min-width: 1420px; }
 .projection-accounts-table td { vertical-align: top; }
 @media (max-width: 600px) {
     .projection-config-grid { grid-template-columns: 1fr; }

@@ -112,6 +112,53 @@ test('flex funded does not count days below $150 profit', function () {
     expect_eq($r['accounts'][0]['payout_count'], 0, 'no payout without 5 qualifying days');
 });
 
+test('flex funded reports locked floor, cushion and payout capacity', function () {
+    // +$200/day × 5 trading days (Dec 2,3,4,7,8) => 51,000; 5 winning days met;
+    // 50% of $1,000 profit = $500 capacity; payout threshold $54k not reached yet.
+    $in = proj_test_input([
+        'plan' => 'lucidflex_50k_funded',
+        'anchor_balance' => 50000.0,
+        'history' => [['date' => '2026-12-02', 'points' => 100.0, 'fee1' => 0.0]],
+    ], ['end' => '2026-12-08']);
+    $r = ProjectionEngine::run($in);
+    $a = $r['accounts'][0];
+    expect_close((float)$a['end_balance'], 51000.0, 'five $200 days');
+    expect_eq($a['payout_count'], 0, 'below $54k payout trigger');
+    expect_close((float)$a['locked_floor'], 50100.0, 'locked MLL floor');
+    expect_close((float)$a['drawdown_cushion'], 900.0, 'balance above locked floor');
+    expect_close((float)$a['payout_capacity'], 500.0, '50% of $1,000 profit');
+    expect_eq($a['payout_capacity_reason'], 'Eligible', 'eligible capacity');
+    expect_close((float)$r['monthly'][count($r['monthly']) - 1]['payout_capacity'], 500.0, 'month-end payout capacity');
+});
+
+test('evaluation-only account has no locked floor or payout capacity', function () {
+    $in = proj_test_input([
+        'history' => [['date' => '2026-12-02', 'points' => 10.0, 'fee1' => 0.0]],
+    ]);
+    $r = ProjectionEngine::run($in);
+    $a = $r['accounts'][0];
+    expect_eq($a['final_phase'], 'eval', 'never funded');
+    expect_null($a['locked_floor'], 'no floor while evaluation');
+    expect_null($a['drawdown_cushion'], 'no cushion while evaluation');
+    expect_null($a['payout_capacity'], 'no payout capacity while evaluation');
+    expect_eq($a['payout_capacity_reason'], 'Evaluation not passed', 'reason shown');
+});
+
+test('lucid daily funded reports locked floor and buffer-limited capacity', function () {
+    $in = proj_test_input([
+        'plan' => 'luciddaily_25k_funded',
+        'anchor_balance' => 25000.0,
+        'history' => [['date' => '2026-12-02', 'points' => 400.0, 'fee1' => 0.0]],
+    ], ['end' => '2026-12-02']);
+    $r = ProjectionEngine::run($in);
+    $a = $r['accounts'][0];
+    expect_close((float)$a['end_balance'], 25800.0, 'one $800 day');
+    expect_close((float)$a['locked_floor'], 25100.0, 'locked daily floor');
+    expect_close((float)$a['drawdown_cushion'], 700.0, 'cushion above floor');
+    expect_close((float)$a['payout_capacity'], 0.0, 'below buffer');
+    expect_eq($a['payout_capacity_reason'], 'Below $26,100 buffer', 'buffer reason');
+});
+
 test('lucid daily evaluation enforces 40% consistency before passing', function () {
     // Day profits: +2000, +1000, +1000, +1000. Target 1250 reached day 1,
     // but largest day / total profit only falls to 40% on day 4 (+5000 total).

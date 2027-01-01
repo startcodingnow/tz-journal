@@ -85,7 +85,9 @@ class ProjectionEngine
                 'min_daily_profit' => 150.0,
                 'max_payouts' => 5,
                 'buffer' => null,
-                'min_payout' => null,
+                'min_payout' => 500.0,
+                'locked_floor' => 50100.0,
+                'max_payout_fraction' => 0.5,
                 'payout_split' => 0.90,
                 'dll' => null,
                 'max_daily_profit_live' => null,
@@ -130,6 +132,8 @@ class ProjectionEngine
                 'max_payouts' => null,
                 'buffer' => 26100.0,
                 'min_payout' => 500.0,
+                'locked_floor' => 25100.0,
+                'max_payout_fraction' => null,
                 'payout_split' => 0.90,
                 'dll' => 600.0,
                 'max_daily_profit_live' => 6000.0,
@@ -436,13 +440,14 @@ class ProjectionEngine
                 'live' => 0.0,
                 'prop' => 0.0,
                 'total' => 0.0,
+                'payout_capacity' => 0.0,
                 'payouts_gross' => 0.0,
                 'payouts_net' => 0.0,
                 'payouts_count' => 0,
             ];
         }
         foreach ($accountResults as $ar) {
-            $kind = (string)self::plan((string)$ar['plan'])['kind'];
+            $kind = (string)self::plan((string)($ar['initial_plan'] ?? $ar['plan']))['kind'];
             foreach ((array)$ar['month_end'] as $ym => $bal) {
                 if (!isset($monthly[$ym]) || $bal === null) {
                     continue;
@@ -452,6 +457,12 @@ class ProjectionEngine
                 } else {
                     $monthly[$ym]['prop'] = round((float)$monthly[$ym]['prop'] + (float)$bal, 2);
                 }
+            }
+            foreach ((array)($ar['month_end_capacity'] ?? []) as $ym => $cap) {
+                if (!isset($monthly[$ym]) || $cap === null) {
+                    continue;
+                }
+                $monthly[$ym]['payout_capacity'] = round((float)$monthly[$ym]['payout_capacity'] + (float)$cap, 2);
             }
         }
         foreach ($allEvents as $ev) {
@@ -625,6 +636,12 @@ class ProjectionEngine
         $events = [];
         $warnings = [];
         $passDate = null;
+        $monthsCtx = (array)$ctx['months'];
+        $monthEndByDate = [];
+        foreach ($monthsCtx as $ym) {
+            $monthEndByDate[self::monthEnd((string)$ym, $end)] = (string)$ym;
+        }
+        $monthEndStates = [];
 
         // ---- actual portion (real accounts only) -------------------------
         $anchor = $isPlanned
@@ -648,6 +665,7 @@ class ProjectionEngine
         $payoutCount = 0;
         $payoutGross = 0.0;
         $payoutNet = 0.0;
+        $cycleStartBalance = $plan['kind'] === 'funded' ? $anchor : 0.0;
 
         $balance = $anchor;
         $dailyNetByDate = [];
@@ -682,6 +700,16 @@ class ProjectionEngine
                 $flow = (float)($actualTransfers[$ds] ?? 0.0);
                 $bal = round($bal + $tradeNet + $flow, 2);
                 $dailyBalances[$ds] = $bal;
+                if (isset($monthEndByDate[$ds])) {
+                    $monthEndStates[$monthEndByDate[$ds]] = [
+                        'balance' => $bal,
+                        'phase' => $phase,
+                        'plan' => $planKey,
+                        'winning_days' => $winningDays,
+                        'payout_count' => $payoutCount,
+                        'cycle_start' => $cycleStartBalance,
+                    ];
+                }
                 if (abs($tradeNet) > 0.00001) {
                     $dailyNetByDate[$ds] = $tradeNet;
                 }
@@ -771,6 +799,7 @@ class ProjectionEngine
                             $payoutCount = 0;
                             $payoutGross = 0.0;
                             $payoutNet = 0.0;
+                            $cycleStartBalance = $balance;
                             $dll = $plan['dll'] !== null ? abs((float)$plan['dll']) : null;
                             $evalTarget = null;
                         }
@@ -793,6 +822,7 @@ class ProjectionEngine
                                 $grossNet = round($amount * (float)($plan['payout_split'] ?? 1.0), 2);
                                 $payoutNet = round($payoutNet + $grossNet, 2);
                                 $winningDays = 0;
+                                $cycleStartBalance = $balance;
                                 $events[] = [
                                     'date' => $ds,
                                     'account_key' => $key,
@@ -814,6 +844,7 @@ class ProjectionEngine
                                 $payoutGross = round($payoutGross + $available, 2);
                                 $grossNet = round($available * (float)($plan['payout_split'] ?? 1.0), 2);
                                 $payoutNet = round($payoutNet + $grossNet, 2);
+                                $cycleStartBalance = $balance;
                                 $events[] = [
                                     'date' => $ds,
                                     'account_key' => $key,
@@ -844,11 +875,21 @@ class ProjectionEngine
                 }
             }
             $dailyBalances[$ds] = round($balance, 2);
+            if (isset($monthEndByDate[$ds])) {
+                $monthEndStates[$monthEndByDate[$ds]] = [
+                    'balance' => round($balance, 2),
+                    'phase' => $phase,
+                    'plan' => $planKey,
+                    'winning_days' => $winningDays,
+                    'payout_count' => $payoutCount,
+                    'cycle_start' => $cycleStartBalance,
+                ];
+            }
             $d = $d->modify('+1 day');
         }
 
         // Fill monthly month-end balances from the daily map.
-        $months = (array)$ctx['months'];
+        $months = $monthsCtx;
         $monthEnd = [];
         foreach ($months as $ym) {
             $me = self::monthEnd((string)$ym, $end);
@@ -883,6 +924,38 @@ class ProjectionEngine
         $finalPhase = $planKey === 'live' ? 'live' : ($phase === 'moved_live' ? 'moved_live' : ($phase === 'funded'
             ? (($plan['max_payouts'] !== null && $payoutCount >= (int)$plan['max_payouts']) ? 'capped' : 'funded')
             : $phase));
+
+        $monthEndCapacity = [];
+        foreach ($months as $ym) {
+            $ym = (string)$ym;
+            if (!isset($monthEndStates[$ym])) {
+                $monthEndCapacity[$ym] = null;
+                continue;
+            }
+            $st = $monthEndStates[$ym];
+            $cap = self::capacityState(
+                (string)$st['plan'],
+                (string)$st['phase'],
+                (float)$st['balance'],
+                (int)$st['winning_days'],
+                (int)$st['payout_count'],
+                (float)$st['cycle_start']
+            );
+            $monthEndCapacity[$ym] = $cap['capacity'];
+        }
+
+        $activeByEnd = strcmp($startDate, $end) <= 0;
+        $endCap = $activeByEnd
+            ? self::capacityState($planKey, $phase, $balance, $winningDays, $payoutCount, $cycleStartBalance)
+            : ['capacity' => null, 'reason' => 'Starts after projection end'];
+        $lockedFloor = null;
+        $cushion = null;
+        if ($activeByEnd && $phase === 'funded' && isset($plan['locked_floor'])) {
+            $lockedFloor = (float)$plan['locked_floor'];
+            if ($endBalance !== null) {
+                $cushion = round((float)$endBalance - $lockedFloor, 2);
+            }
+        }
 
         if ($seriesSource === 'none') {
             $warnings[] = 'No trades from 1 Dec 2026 onward in the sample — projection stays flat.';
@@ -931,12 +1004,17 @@ class ProjectionEngine
             'current_balance' => $isPlanned ? ($startDate <= $asOf ? ($dailyBalances[$asOf] ?? null) : null) : $anchor,
             'end_balance' => $endBalance,
             'month_end' => $monthEnd,
+            'month_end_capacity' => $monthEndCapacity,
             'pass_date' => $passDate,
             'phase_at_asof' => $phaseAtAsOf,
             'final_phase' => $finalPhase,
             'payout_count' => $payoutCount,
             'payouts_gross' => round($payoutGross, 2),
             'payouts_net' => round($payoutNet, 2),
+            'locked_floor' => $lockedFloor,
+            'drawdown_cushion' => $cushion,
+            'payout_capacity' => $endCap['capacity'],
+            'payout_capacity_reason' => $endCap['reason'],
             'target_balance' => $targetBalance,
             'remaining_target' => $remaining,
             'series_source' => $seriesSource,
@@ -954,6 +1032,77 @@ class ProjectionEngine
         ];
 
         return ['summary' => $summary, 'events' => $events];
+    }
+
+    /**
+     * Maximum requestable payout for an account state and why it is limited.
+     *
+     * @return array{capacity: float|null, reason: string}
+     */
+    private static function capacityState(
+        string $planKey,
+        string $phase,
+        float $balance,
+        int $winningDays,
+        int $payoutCount,
+        float $cycleStartBalance
+    ): array {
+        $plan = self::plan($planKey);
+        $kind = (string)$plan['kind'];
+        if ($kind === 'live' || $phase === 'live') {
+            return ['capacity' => null, 'reason' => 'Live account'];
+        }
+        if ($phase === 'eval') {
+            return ['capacity' => null, 'reason' => 'Evaluation not passed'];
+        }
+        if ($phase === 'moved_live') {
+            return ['capacity' => null, 'reason' => 'Moved to Live'];
+        }
+        if ($phase !== 'funded') {
+            return ['capacity' => null, 'reason' => 'Not funded'];
+        }
+        $maxPayouts = $plan['max_payouts'] !== null ? (int)$plan['max_payouts'] : null;
+        if ($maxPayouts !== null && $payoutCount >= $maxPayouts) {
+            return ['capacity' => 0.0, 'reason' => 'Maximum payouts reached'];
+        }
+        $mode = (string)($plan['payout_mode'] ?? '');
+        $minPayout = (float)($plan['min_payout'] ?? 500.0);
+        if ($mode === 'flex') {
+            $base = (float)($plan['funded_start'] ?? 50000.0);
+            $profit = round($balance - $base, 2);
+            if ($profit <= 0.0) {
+                return ['capacity' => 0.0, 'reason' => 'No profit above starting balance'];
+            }
+            $fraction = (float)($plan['max_payout_fraction'] ?? 0.5);
+            $maxAmount = (float)($plan['payout_amount'] ?? 2000.0);
+            $raw = round(min($maxAmount, $profit * $fraction), 2);
+            if ($balance <= $cycleStartBalance + 0.00001) {
+                return ['capacity' => 0.0, 'reason' => 'No positive cycle profit'];
+            }
+            if ($raw < $minPayout) {
+                return ['capacity' => 0.0, 'reason' => 'Below $' . number_format($minPayout, 0) . ' minimum'];
+            }
+            $minDays = (int)($plan['min_winning_days'] ?? 0);
+            if ($winningDays < $minDays) {
+                return ['capacity' => 0.0, 'reason' => 'Winning days ' . $winningDays . '/' . $minDays];
+            }
+            return ['capacity' => $raw, 'reason' => 'Eligible'];
+        }
+        if ($mode === 'daily_buffer') {
+            $buffer = (float)($plan['buffer'] ?? 0.0);
+            $available = round($balance - $buffer, 2);
+            if ($balance <= $cycleStartBalance + 0.00001) {
+                return ['capacity' => 0.0, 'reason' => 'No positive cycle profit'];
+            }
+            if ($available <= 0.0) {
+                return ['capacity' => 0.0, 'reason' => 'Below $' . number_format($buffer, 0) . ' buffer'];
+            }
+            if ($available < $minPayout) {
+                return ['capacity' => 0.0, 'reason' => 'Below $' . number_format($minPayout, 0) . ' minimum'];
+            }
+            return ['capacity' => $available, 'reason' => 'Eligible'];
+        }
+        return ['capacity' => 0.0, 'reason' => 'Payouts not applicable'];
     }
 
     /** @param array<int, array{from: string, contracts: int, instrument_id: int}> $steps */
