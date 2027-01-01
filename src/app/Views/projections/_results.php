@@ -103,6 +103,10 @@ $stepsLabel = static function (array $steps): string {
                         <?php
                         $isPlanned = !empty($a['is_planned']);
                         $finalPhase = (string)($a['final_phase'] ?? '');
+                        $phaseAtAsOf = (string)($a['phase_at_asof'] ?? '');
+                        $notStarted = $isPlanned && strcmp((string)($a['start_date'] ?? ''), $asOf) > 0;
+                        $currentPhase = $notStarted ? 'planned' : $phaseAtAsOf;
+                        $currentPhaseLabel = $phaseLabel($currentPhase);
                         $planKind = (string)($a['plan_kind'] ?? '');
                         $current = $a['current_balance'];
                         $endBalance = $a['end_balance'];
@@ -118,7 +122,7 @@ $stepsLabel = static function (array $steps): string {
                                 <strong><?= e((string)$a['name']) ?></strong>
                                 <?php if ($isPlanned): ?><span class="chip chip-planned">planned</span><?php endif; ?>
                                 <?php if ((string)($a['funded_name'] ?? '') !== (string)$a['name']): ?>
-                                    <div class="muted small">Funded name: <?= e((string)$a['funded_name']) ?></div>
+                                    <div class="muted small">Projected funded name: <?= e((string)$a['funded_name']) ?></div>
                                 <?php endif; ?>
                                 <div class="muted small"><?= e((string)$a['provider']) ?> &middot; <?= e($stepsLabel((array)$a['steps'])) ?></div>
                                 <?php if (!empty($a['warnings'])): ?>
@@ -132,7 +136,12 @@ $stepsLabel = static function (array $steps): string {
                                 <?php if ($initialPlan !== (string)($a['plan'] ?? '') && $initialPlan !== ''): ?>
                                     <div class="muted small">&rarr; <?= e($finalLabel) ?></div>
                                 <?php endif; ?>
-                                <div><span class="proj-phase proj-phase-<?= e($finalPhase) ?>"><?= e($phaseLabel($finalPhase)) ?></span></div>
+                                <div><span class="proj-phase proj-phase-<?= e($currentPhase) ?>"><?= e($currentPhaseLabel) ?></span></div>
+                                <?php if ($finalPhase !== $phaseAtAsOf): ?>
+                                    <div class="muted small">
+                                        Projected end: <?= e($phaseLabel($finalPhase)) ?><?= $passDate !== null ? ' &middot; ' . e($dateLabel((string)$passDate)) : '' ?>
+                                    </div>
+                                <?php endif; ?>
                             </td>
                             <td class="num">
                                 <?php if ($isPlanned): ?>
