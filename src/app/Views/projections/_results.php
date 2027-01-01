@@ -1,0 +1,269 @@
+<?php
+/** @var array<string, mixed> $results */
+$summary = (array)($results['summary'] ?? []);
+$accounts = (array)($results['accounts'] ?? []);
+$monthly = (array)($results['monthly'] ?? []);
+$payouts = (array)($results['payouts'] ?? []);
+$asOf = (string)($summary['as_of'] ?? '');
+$end = (string)($summary['end'] ?? '');
+$start = (string)($summary['start'] ?? '2026-12-01');
+
+$dateLabel = static function (string $ymd): string {
+    $ts = strtotime($ymd);
+    return $ts !== false ? date('M j, Y', $ts) : $ymd;
+};
+$phaseLabel = static function (string $phase): string {
+    return match ($phase) {
+        'eval' => 'Evaluation',
+        'funded' => 'Funded',
+        'capped' => 'Funded · cap reached',
+        'moved_live' => 'Moved to Live',
+        'live' => 'Live',
+        default => ucfirst($phase),
+    };
+};
+$stepsLabel = static function (array $steps): string {
+    if (!$steps) {
+        return '—';
+    }
+    $parts = [];
+    foreach ($steps as $step) {
+        $parts[] = (int)$step['contracts'] . ' ' . (string)($step['symbol'] ?? '?') . ' from ' . date('M j', strtotime((string)$step['from']));
+    }
+    return implode(' → ', $parts);
+};
+?>
+<div class="projection-results" id="projectionResultsInner">
+    <div class="projection-banner">
+        <span class="chip">Timeline <?= e($dateLabel($start)) ?> → <?= e($dateLabel($end)) ?></span>
+        <span class="chip">Actual through <?= e($dateLabel($asOf)) ?></span>
+        <span class="muted small">
+            Historical sample: trades from 1 Dec 2026 onward in active non-sim accounts only.
+            Each account is projected separately; future months repeat its active-day history.
+        </span>
+    </div>
+
+    <div class="stat-grid">
+        <div class="stat-tile">
+            <span class="stat-label">Current live account</span>
+            <span class="stat-value <?= pnl_class((float)($summary['current_live'] ?? 0)) ?>"><?= fmt_money($summary['current_live'] ?? 0) ?></span>
+            <span class="stat-sub">real live balance</span>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-label">Current prop accounts</span>
+            <span class="stat-value <?= pnl_class((float)($summary['current_prop'] ?? 0)) ?>"><?= fmt_money($summary['current_prop'] ?? 0) ?></span>
+            <span class="stat-sub">active non-sim prop accounts</span>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-label">Projected payouts <?= info_tip('Maximum payout requests projected under this scenario, gross from the accounts. Net to you applies the 90/10 split where applicable.') ?></span>
+            <span class="stat-value pos"><?= fmt_money($summary['projected_payouts_gross'] ?? 0) ?></span>
+            <span class="stat-sub"><?= fmt_money($summary['projected_payouts_net'] ?? 0) ?> net to you · <?= (int)($summary['payout_count'] ?? 0) ?> payout<?= (int)($summary['payout_count'] ?? 0) === 1 ? '' : 's' ?></span>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-label">Projected end total</span>
+            <span class="stat-value <?= pnl_class((float)($summary['projected_end_total'] ?? 0) - (float)($summary['current_total'] ?? 0)) ?>"><?= fmt_money($summary['projected_end_total'] ?? 0) ?></span>
+            <span class="stat-sub">live <?= fmt_money($summary['projected_end_live'] ?? 0) ?> · prop <?= fmt_money($summary['projected_end_prop'] ?? 0) ?></span>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-label">Evaluations passed</span>
+            <span class="stat-value"><?= (int)($summary['eval_passed_count'] ?? 0) ?> / <?= (int)($summary['eval_account_count'] ?? 0) ?></span>
+            <span class="stat-sub">projected through <?= e($dateLabel($end)) ?></span>
+        </div>
+    </div>
+
+    <?php if (!$accounts): ?>
+        <section class="card">
+            <div class="empty" style="margin: 0; border: 0;">
+                <strong>No active accounts found.</strong><br>
+                Add or import an active live or prop account and it will appear here automatically.
+            </div>
+        </section>
+    <?php else: ?>
+        <section class="card" style="margin-bottom: 18px;">
+            <div class="card-head">
+                <h2>Account projections</h2>
+                <span class="muted small">All amounts USD &middot; ET calendar days &middot; scenario values can be edited above</span>
+            </div>
+            <div class="table-scroll">
+                <table class="table projection-accounts-table">
+                    <thead>
+                    <tr>
+                        <th>Account</th>
+                        <th>Plan / phase</th>
+                        <th class="num">Current / start</th>
+                        <th>Goal</th>
+                        <th>Projected pass</th>
+                        <th class="num">Payouts</th>
+                        <th class="num">End balance</th>
+                        <th>Sample</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($accounts as $a): ?>
+                        <?php
+                        $isPlanned = !empty($a['is_planned']);
+                        $finalPhase = (string)($a['final_phase'] ?? '');
+                        $planKind = (string)($a['plan_kind'] ?? '');
+                        $current = $a['current_balance'];
+                        $endBalance = $a['end_balance'];
+                        $passDate = $a['pass_date'];
+                        $initialPlan = (string)($a['initial_plan'] ?? $a['plan'] ?? '');
+                        $initialLabel = (string)($a['initial_plan_label'] ?? $a['plan_label'] ?? '');
+                        $finalLabel = (string)($a['plan_label'] ?? '');
+                        $targetBalance = $a['target_balance'];
+                        $remaining = $a['remaining_target'];
+                        ?>
+                        <tr>
+                            <td>
+                                <strong><?= e((string)$a['name']) ?></strong>
+                                <?php if ($isPlanned): ?><span class="chip chip-planned">planned</span><?php endif; ?>
+                                <?php if ((string)($a['funded_name'] ?? '') !== (string)$a['name']): ?>
+                                    <div class="muted small">Funded name: <?= e((string)$a['funded_name']) ?></div>
+                                <?php endif; ?>
+                                <div class="muted small"><?= e((string)$a['provider']) ?> &middot; <?= e($stepsLabel((array)$a['steps'])) ?></div>
+                                <?php if (!empty($a['warnings'])): ?>
+                                    <?php foreach ((array)$a['warnings'] as $w): ?>
+                                        <div class="projection-warning"><?= e((string)$w) ?></div>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <?= e($initialLabel) ?>
+                                <?php if ($initialPlan !== (string)($a['plan'] ?? '') && $initialPlan !== ''): ?>
+                                    <div class="muted small">&rarr; <?= e($finalLabel) ?></div>
+                                <?php endif; ?>
+                                <div><span class="proj-phase proj-phase-<?= e($finalPhase) ?>"><?= e($phaseLabel($finalPhase)) ?></span></div>
+                            </td>
+                            <td class="num">
+                                <?php if ($isPlanned): ?>
+                                    <div><?= fmt_money($a['start_balance'] ?? 0) ?></div>
+                                    <div class="muted small">starts <?= e($dateLabel((string)$a['start_date'])) ?></div>
+                                <?php else: ?>
+                                    <?= fmt_money($current ?? 0) ?>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <?php if ($planKind === 'eval' && $targetBalance !== null): ?>
+                                    <div>Target <?= fmt_money($targetBalance) ?></div>
+                                    <?php if ($passDate !== null): ?>
+                                        <div class="muted small">passed <?= e($dateLabel((string)$passDate)) ?></div>
+                                    <?php elseif ($remaining !== null): ?>
+                                        <div class="muted small">needs <?= fmt_money($remaining) ?></div>
+                                    <?php endif; ?>
+                                <?php elseif ($planKind === 'funded' && ($a['payout_mode'] ?? '') === 'flex'): ?>
+                                    <div>Payout at <?= fmt_money($a['payout_threshold'] ?? 0) ?></div>
+                                    <div class="muted small"><?= (int)($a['payout_amount'] ?? 0) ?> payout &middot; <?= (int)($a['max_payouts'] ?? 0) ?> max</div>
+                                <?php elseif ($planKind === 'funded' && ($a['payout_mode'] ?? '') === 'daily_buffer'): ?>
+                                    <div>Buffer <?= fmt_money($a['buffer'] ?? 0) ?></div>
+                                    <div class="muted small">min payout $500 &middot; daily</div>
+                                <?php elseif ($planKind === 'funded'): ?>
+                                    <div>Funded payout rules</div>
+                                <?php else: ?>
+                                    <span class="muted">Balance growth</span>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <?= $passDate !== null ? e($dateLabel((string)$passDate)) : '<span class="muted">&mdash;</span>' ?>
+                            </td>
+                            <td class="num">
+                                <?php if ((int)$a['payout_count'] > 0): ?>
+                                    <div class="pos"><?= fmt_money($a['payouts_gross'] ?? 0) ?> gross</div>
+                                    <div class="muted small"><?= fmt_money($a['payouts_net'] ?? 0) ?> net &middot; <?= (int)$a['payout_count'] ?>x</div>
+                                <?php else: ?>
+                                    <span class="muted">&mdash;</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="num"><?= $endBalance !== null ? fmt_money($endBalance) : '<span class="muted">&mdash;</span>' ?></td>
+                            <td class="muted small">
+                                <?= e((string)($a['series_source'] === 'own' ? 'own' : ($a['series_source'] === 'pooled' ? 'pooled' : 'none'))) ?>
+                                &middot; <?= (int)($a['series_days'] ?? 0) ?> day<?= (int)($a['series_days'] ?? 0) === 1 ? '' : 's' ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card" style="margin-bottom: 18px;">
+            <div class="card-head">
+                <h2>Monthly balance projection</h2>
+                <span class="muted small">Actual December includes recorded results; later months are forecast</span>
+            </div>
+            <div class="table-scroll">
+                <table class="table">
+                    <thead>
+                    <tr>
+                        <th>Month</th>
+                        <th class="num">Live balance</th>
+                        <th class="num">Prop balances</th>
+                        <th class="num">Total balance</th>
+                        <th class="num">Payouts gross</th>
+                        <th class="num">Net to you</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($monthly as $m): ?>
+                        <tr>
+                            <td>
+                                <?= e((string)$m['label']) ?>
+                                <?php if (!empty($m['actual'])): ?>
+                                    <span class="chip chip-actual">actual</span>
+                                <?php else: ?>
+                                    <span class="muted small">forecast</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="num"><?= fmt_money($m['live'] ?? 0) ?></td>
+                            <td class="num"><?= fmt_money($m['prop'] ?? 0) ?></td>
+                            <td class="num"><strong><?= fmt_money($m['total'] ?? 0) ?></strong></td>
+                            <td class="num <?= (float)($m['payouts_gross'] ?? 0) > 0 ? 'pos' : 'muted' ?>">
+                                <?= (float)($m['payouts_gross'] ?? 0) > 0 ? fmt_money($m['payouts_gross']) : '&mdash;' ?>
+                            </td>
+                            <td class="num <?= (float)($m['payouts_net'] ?? 0) > 0 ? 'pos' : 'muted' ?>">
+                                <?= (float)($m['payouts_net'] ?? 0) > 0 ? fmt_money($m['payouts_net']) : '&mdash;' ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2>Payout schedule</h2>
+                <span class="muted small"><?= count($payouts) ?> projected payout<?= count($payouts) === 1 ? '' : 's' ?></span>
+            </div>
+            <?php if ($payouts): ?>
+                <div class="table-scroll">
+                    <table class="table">
+                        <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Account</th>
+                            <th>Event</th>
+                            <th class="num">Gross</th>
+                            <th class="num">Net to you</th>
+                            <th class="num">Balance after</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($payouts as $ev): ?>
+                            <tr>
+                                <td class="mono"><?= e((string)$ev['date']) ?></td>
+                                <td><?= e((string)$ev['account_name']) ?></td>
+                                <td><span class="chip"><?= e((string)$ev['note']) ?></span></td>
+                                <td class="num pos"><?= fmt_money($ev['gross'] ?? 0) ?></td>
+                                <td class="num pos"><?= fmt_money($ev['net'] ?? 0) ?></td>
+                                <td class="num"><?= fmt_money($ev['balance_after'] ?? 0) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php else: ?>
+                <div class="empty" style="margin: 0; border: 0;">No payouts projected in this scenario and horizon.</div>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
+</div>

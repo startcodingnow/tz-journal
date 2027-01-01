@@ -734,3 +734,53 @@ body.chart-fs .chart-panel {
     .chart-panel { height: 380px; }
     .page-head { gap: 8px; }
 }
+
+/* Projections */
+.projection-banner {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    margin-bottom: 16px;
+}
+.chip-planned { color: var(--blue); border-color: rgba(79, 140, 255, .35); background: rgba(79, 140, 255, .12); }
+.chip-actual { color: var(--accent); border-color: rgba(34, 197, 94, .35); background: var(--accent-soft); }
+.proj-phase {
+    display: inline-block; margin-top: 4px; padding: 1px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
+    border: 1px solid var(--border); color: var(--muted);
+}
+.proj-phase-eval { color: #fbbf24; border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .10); }
+.proj-phase-funded, .proj-phase-live { color: var(--accent); border-color: rgba(34, 197, 94, .35); background: var(--accent-soft); }
+.proj-phase-capped { color: var(--blue); border-color: rgba(79, 140, 255, .35); background: rgba(79, 140, 255, .12); }
+.proj-phase-moved_live { color: var(--text); border-style: dashed; }
+.projection-warning { color: #fbbf24; font-size: 12px; margin-top: 4px; }
+.projection-config-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr));
+    gap: 16px; margin-bottom: 18px;
+}
+.projection-config-card .card-head { align-items: flex-start; }
+.projection-config-head h2 { font-size: 15px; line-height: 1.35; }
+.projection-config-fields { gap: 8px; margin-bottom: 10px; }
+.projection-config-fields .field { min-width: 120px; max-width: none; flex: 1 1 140px; }
+.projection-config-fields .field input,
+.projection-config-fields .field select { width: 100%; }
+.proj-steps-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin: 12px 0 7px;
+}
+.proj-steps { display: flex; flex-direction: column; gap: 6px; }
+.proj-step {
+    display: grid; grid-template-columns: minmax(130px, 1fr) 88px minmax(100px, 1fr) 36px;
+    gap: 8px; align-items: end;
+    background: var(--bg-soft); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px;
+}
+.proj-step .field { margin-bottom: 0; min-width: 0; max-width: none; }
+.proj-step .field span { font-size: 11px; margin-bottom: 4px; }
+.proj-step .field input, .proj-step .field select { width: 100%; }
+.proj-remove-step { padding: 6px 8px; font-size: 16px; line-height: 1; }
+.projection-accounts-table { min-width: 1120px; }
+.projection-accounts-table td { vertical-align: top; }
+@media (max-width: 600px) {
+    .projection-config-grid { grid-template-columns: 1fr; }
+    .proj-step { grid-template-columns: 1fr 1fr; }
+    .proj-step .proj-remove-step { width: 100%; }
+}

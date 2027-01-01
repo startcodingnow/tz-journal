@@ -23,6 +23,9 @@ $router->post('/calendar/day-note', ['App\Controllers\CalendarController', 'stor
 $router->get('/insights', ['App\Controllers\InsightsController', 'index']);
 $router->get('/review', ['App\Controllers\ReviewController', 'index']);
 $router->post('/review/columns', ['App\Controllers\ReviewController', 'updateColumns']);
+$router->get('/projections', ['App\Controllers\ProjectionController', 'index']);
+$router->post('/projections', ['App\Controllers\ProjectionController', 'save']);
+$router->post('/projections/preview', ['App\Controllers\ProjectionController', 'preview']);
 $router->get('/charts', ['App\Controllers\ChartController', 'index']);
 $router->get('/charts/bars', ['App\Controllers\ChartController', 'bars']);
 $router->get('/charts/trade/{id}', ['App\Controllers\ChartController', 'trade']);
