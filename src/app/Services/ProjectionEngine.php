@@ -426,6 +426,48 @@ class ProjectionEngine
                 $allEvents[] = $ev;
             }
         }
+        $winStats = self::winDayStats($accounts, $instruments);
+        foreach ($accountResults as &$ar) {
+            $initialKey = (string)($ar['initial_plan'] ?? $ar['plan']);
+            $winOdds = null;
+            if (in_array($initialKey, ['lucidflex_50k_eval', 'lucidflex_50k_funded'], true)) {
+                $contracts = (int)($ar['current_contracts'] ?? 0);
+                $key = (string)$ar['key'];
+                $obs = null;
+                $source = 'own';
+                if (empty($ar['is_planned']) && isset($winStats['obs_by_key'][$key])) {
+                    $obs = $winStats['obs_by_key'][$key];
+                }
+                if ($obs === null) {
+                    $obs = $winStats['obs_pooled'] ?? [];
+                    $source = 'pooled';
+                }
+                if ($contracts <= 0) {
+                    $winOdds = ['rate' => null, 'hits' => 0, 'sample_days' => count($obs), 'contracts' => 0, 'source' => $source, 'reason' => 'No contracts selected'];
+                } elseif (!$obs) {
+                    $winOdds = ['rate' => null, 'hits' => 0, 'sample_days' => 0, 'contracts' => $contracts, 'source' => $source, 'reason' => 'No sample days yet'];
+                } else {
+                    $n = count($obs);
+                    $threshold = 150.0 / $contracts;
+                    $hits = 0;
+                    foreach ($obs as $net) {
+                        if ((float)$net + 1e-9 >= $threshold) {
+                            $hits++;
+                        }
+                    }
+                    $winOdds = [
+                        'rate' => round($hits / $n * 100, 1),
+                        'hits' => $hits,
+                        'sample_days' => $n,
+                        'contracts' => $contracts,
+                        'source' => $source,
+                        'reason' => '',
+                    ];
+                }
+            }
+            $ar['win_day_odds'] = $winOdds;
+        }
+        unset($ar);
         usort($allEvents, static function (array $a, array $b): int {
             $cmp = strcmp((string)$a['date'], (string)$b['date']);
             return $cmp !== 0 ? $cmp : strcmp((string)$a['account_key'], (string)$b['account_key']);
@@ -531,6 +573,7 @@ class ProjectionEngine
         return [
             'accounts' => $accountResults,
             'monthly' => array_values($monthly),
+            'win_day_stats' => $winStats,
             'payouts' => array_values(array_filter($allEvents, static fn (array $e): bool => ($e['type'] ?? '') === 'payout')),
             'events' => $allEvents,
             'summary' => $summary,
@@ -986,6 +1029,9 @@ class ProjectionEngine
                 'symbol' => (string)($instruments[$sid]['symbol'] ?? ('#' . $sid)),
             ];
         }
+        $contractsRefDate = ($isPlanned && strcmp($startDate, $asOf) > 0) ? $startDate : $asOf;
+        $contractsStep = self::stepFor($steps, $contractsRefDate) ?? ($steps[0] ?? null);
+        $currentContracts = $contractsStep !== null ? (int)$contractsStep['contracts'] : 0;
 
         $summary = [
             'key' => $key,
@@ -1020,6 +1066,7 @@ class ProjectionEngine
             'series_source' => $seriesSource,
             'series_days' => count($series),
             'steps' => $stepsDisplay,
+            'current_contracts' => $currentContracts,
             'warnings' => $warnings,
             'eval_start' => $plan['eval_start'] !== null ? (float)$plan['eval_start'] : null,
             'eval_target' => $plan['eval_target'] !== null ? (float)$plan['eval_target'] : null,
@@ -1032,6 +1079,112 @@ class ProjectionEngine
         ];
 
         return ['summary' => $summary, 'events' => $events];
+    }
+
+    /**
+     * Empirical daily $150 win-day hit rates for active 50K Flex accounts.
+     * Historical daily results are normalized to one MNQ contract (MNQ = $2/pt)
+     * and net of commissions.
+     *
+     * @param array<int, array<string, mixed>> $accounts
+     * @param array<int, array<string, mixed>> $instruments
+     * @return array<string, mixed>
+     */
+    private static function winDayStats(array $accounts, array $instruments): array
+    {
+        $pointValue = 2.0;
+        foreach ($instruments as $inst) {
+            if (strcasecmp((string)($inst['symbol'] ?? ''), 'MNQ') === 0 && (float)($inst['point_value'] ?? 0.0) > 0.0) {
+                $pointValue = (float)$inst['point_value'];
+                break;
+            }
+        }
+        $rows = [];
+        $byKey = [];
+        $obsByKey = [];
+        $obsPooled = [];
+        foreach ($accounts as $acc) {
+            if (!empty($acc['is_planned'])) {
+                continue;
+            }
+            $planKey = (string)($acc['plan'] ?? 'live');
+            if (!in_array($planKey, ['lucidflex_50k_eval', 'lucidflex_50k_funded'], true)) {
+                continue;
+            }
+            $key = (string)($acc['key'] ?? '');
+            $history = is_array($acc['history'] ?? null) ? $acc['history'] : [];
+            $obs = [];
+            foreach ($history as $h) {
+                if (!is_array($h)) {
+                    continue;
+                }
+                $netDollars = (float)($h['points'] ?? 0.0) * $pointValue - (float)($h['fee1'] ?? 0.0);
+                $obs[] = $netDollars;
+                $obsPooled[] = $netDollars;
+            }
+            $obsByKey[$key] = $obs;
+            $row = self::buildWinDayRow($key, (string)($acc['name'] ?? 'Account'), $obs, $pointValue, false);
+            $rows[] = $row;
+            $byKey[$key] = $row;
+        }
+        if (!$rows) {
+            return [
+                'rows' => [],
+                'pooled' => null,
+                'obs_pooled' => [],
+                'obs_by_key' => [],
+                'point_value' => $pointValue,
+            ];
+        }
+        usort($rows, static fn (array $a, array $b): int => strcasecmp((string)$a['name'], (string)$b['name']));
+        $pooled = self::buildWinDayRow('pooled', 'Pooled 50K', $obsPooled, $pointValue, true);
+        array_unshift($rows, $pooled);
+        return [
+            'rows' => $rows,
+            'pooled' => $pooled,
+            'obs_pooled' => $obsPooled,
+            'obs_by_key' => $obsByKey,
+            'point_value' => $pointValue,
+        ];
+    }
+
+    /**
+     * @param array<int, float> $netDollars
+     * @return array<string, mixed>
+     */
+    private static function buildWinDayRow(string $key, string $name, array $netDollars, float $pointValue, bool $pooled): array
+    {
+        $n = count($netDollars);
+        $sum = 0.0;
+        foreach ($netDollars as $v) {
+            $sum += (float)$v;
+        }
+        $meanDollars = $n > 0 ? $sum / $n : 0.0;
+        $odds = [];
+        for ($contracts = 1; $contracts <= 4; $contracts++) {
+            $threshold = 150.0 / $contracts;
+            $hits = 0;
+            foreach ($netDollars as $net) {
+                if ((float)$net + 1e-9 >= $threshold) {
+                    $hits++;
+                }
+            }
+            $odds[$contracts] = [
+                'hits' => $hits,
+                'rate' => $n > 0 ? round($hits / $n * 100, 1) : 0.0,
+                'required_per_contract' => round($threshold, 2),
+                'required_points' => $pointValue > 0.0 ? round($threshold / $pointValue, 2) : 0.0,
+            ];
+        }
+        return [
+            'key' => $key,
+            'name' => $name,
+            'is_pooled' => $pooled,
+            'sample_days' => $n,
+            'avg_net_points' => $pointValue > 0.0 ? round($meanDollars / $pointValue, 2) : 0.0,
+            'avg_net_dollars' => round($meanDollars, 2),
+            'odds' => $odds,
+        ];
     }
 
     /**

@@ -71,6 +71,66 @@ $stepsLabel = static function (array $steps): string {
         </div>
     </div>
 
+    <?php
+    $winDayStats = (array)($results['win_day_stats'] ?? []);
+    $winRows = (array)($winDayStats['rows'] ?? []);
+    ?>
+    <?php if ($winRows): ?>
+        <section class="card win-day-card" style="margin-bottom: 18px;">
+            <div class="card-head">
+                <h2>50K Flex — $150 winning-day probability</h2>
+                <span class="muted small">Daily net &ge; $150 &middot; MNQ $2/pt &middot; commissions included &middot; active non-sim 50K accounts from 1 Dec 2026 &middot; updates with new trades</span>
+            </div>
+            <div class="table-scroll">
+                <table class="table win-day-table">
+                    <thead>
+                    <tr>
+                        <th>Account</th>
+                        <th class="num">Sample days</th>
+                        <th class="num">Avg net pts/day/contract <?= info_tip('Mean daily net P&L per 1 MNQ contract after commissions, expressed in net points ($2 per point).', 'below-left') ?></th>
+                        <?php for ($n = 1; $n <= 4; $n++): ?>
+                            <th class="num">
+                                <?= (int)$n ?>&times; MNQ
+                                <div class="win-day-req">&ge; <?= e(number_format(150.0 / (2 * $n), 2)) ?> net pts/contract</div>
+                            </th>
+                        <?php endfor; ?>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($winRows as $row): ?>
+                        <tr>
+                            <td>
+                                <strong><?= e((string)$row['name']) ?></strong>
+                                <?php if (!empty($row['is_pooled'])): ?><span class="chip">pooled</span><?php endif; ?>
+                            </td>
+                            <td class="num">
+                                <?= (int)$row['sample_days'] ?>
+                                <?php if ((int)$row['sample_days'] < 20): ?>
+                                    <div class="win-day-low">low sample</div>
+                                <?php endif; ?>
+                            </td>
+                            <td class="num"><?= e(number_format((float)$row['avg_net_points'], 2)) ?></td>
+                            <?php for ($n = 1; $n <= 4; $n++): ?>
+                                <?php $odd = (array)($row['odds'][$n] ?? []); ?>
+                                <td class="num">
+                                    <strong><?= e(number_format((float)($odd['rate'] ?? 0.0), 1)) ?>%</strong>
+                                    <div class="muted small"><?= (int)($odd['hits'] ?? 0) ?>/<?= (int)$row['sample_days'] ?></div>
+                                </td>
+                            <?php endfor; ?>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-body muted small" style="padding: 6px 16px 12px;">
+                Empirical daily hit rate: a day qualifies when net P&amp;L with the chosen contract count is at least $150.
+                Required net points per contract: <?= e(implode(' / ', array_map(static fn (int $n): string => number_format(150.0 / (2 * $n), 2), [1, 2, 3, 4]))) ?>
+                for 1&times;&ndash;4&times; MNQ. Small samples (under 20 active days) are noisy &mdash; percentages will
+                change as more trades from 1 Dec 2026 onward are imported.
+            </div>
+        </section>
+    <?php endif; ?>
+
     <?php if (!$accounts): ?>
         <section class="card">
             <div class="empty" style="margin: 0; border: 0;">
@@ -98,6 +158,7 @@ $stepsLabel = static function (array $steps): string {
                         <th class="num">Locked floor <?= info_tip('Locked Max Loss Limit / floor after the account is funded (50K Flex: $50,100; 25K LDI: $25,100). Shown only after funding.', 'below-left') ?></th>
                         <th class="num">Cushion <?= info_tip('End balance minus the locked floor — the drawdown room remaining after funding.', 'below-left') ?></th>
                         <th class="num">Payout capacity <?= info_tip('Maximum amount requestable at the end of the horizon. Flex: min($2,000, 50% × (balance − $50,000)) with 5 × $150 winning days, positive cycle profit and $500 minimum. LDI: balance above the $26,100 buffer, minimum $500.', 'below-left') ?></th>
+                        <th class="num">Win-day odds <?= info_tip('Probability that a trading day reaches ≥ $150 net at the account\'s currently configured contract size, from its own 1 Dec 2026+ daily history (planned accounts use the pooled 50K sample). The card above shows all 1×–4× probabilities.', 'below-left') ?></th>
                         <th>Sample</th>
                     </tr>
                     </thead>
@@ -206,6 +267,22 @@ $stepsLabel = static function (array $steps): string {
                                     <span class="muted">&mdash;</span>
                                     <?php if ($capacityReason !== ''): ?>
                                         <div class="muted small"><?= e($capacityReason) ?></div>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            </td>
+                            <td class="num">
+                                <?php $winOdds = $a['win_day_odds'] ?? null; ?>
+                                <?php if (is_array($winOdds) && ($winOdds['rate'] ?? null) !== null): ?>
+                                    <div><strong><?= e(number_format((float)$winOdds['rate'], 1)) ?>%</strong></div>
+                                    <div class="muted small">
+                                        @ <?= (int)($winOdds['contracts'] ?? 0) ?>&times; &middot;
+                                        <?= (int)($winOdds['hits'] ?? 0) ?>/<?= (int)($winOdds['sample_days'] ?? 0) ?>
+                                        <?= ($winOdds['source'] ?? 'own') === 'pooled' ? ' &middot; pooled' : '' ?>
+                                    </div>
+                                <?php else: ?>
+                                    <span class="muted">&mdash;</span>
+                                    <?php if (is_array($winOdds) && (string)($winOdds['reason'] ?? '') !== ''): ?>
+                                        <div class="muted small"><?= e((string)$winOdds['reason']) ?></div>
                                     <?php endif; ?>
                                 <?php endif; ?>
                             </td>

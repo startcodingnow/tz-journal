@@ -159,6 +159,42 @@ test('lucid daily funded reports locked floor and buffer-limited capacity', func
     expect_eq($a['payout_capacity_reason'], 'Below $26,100 buffer', 'buffer reason');
 });
 
+test('win-day probability stats report pooled and account odds for 1-4 MNQ contracts', function () {
+    // Net $ per 1 MNQ contract: 160, 80, 40, 20 (points × $2; no fees).
+    $in = proj_test_input([
+        'plan' => 'lucidflex_50k_funded',
+        'anchor_balance' => 50000.0,
+        'history' => [
+            ['date' => '2026-12-02', 'points' => 80.0, 'fee1' => 0.0],
+            ['date' => '2026-12-03', 'points' => 40.0, 'fee1' => 0.0],
+            ['date' => '2026-12-04', 'points' => 20.0, 'fee1' => 0.0],
+            ['date' => '2026-12-07', 'points' => 10.0, 'fee1' => 0.0],
+        ],
+        'steps' => [['from' => '2026-12-02', 'contracts' => 2, 'instrument_id' => 1]],
+    ], ['end' => '2026-12-07']);
+    $r = ProjectionEngine::run($in);
+    $stats = $r['win_day_stats'];
+    expect_eq(count($stats['rows']), 2, 'pooled row + one account row');
+    $pooled = $stats['rows'][0];
+    expect_eq($pooled['name'], 'Pooled 50K', 'pooled row first');
+    expect_eq($pooled['sample_days'], 4, 'four active days');
+    expect_close((float)$pooled['avg_net_points'], 37.5, 'mean net dollars 75 / $2');
+    expect_close((float)$pooled['odds'][1]['rate'], 25.0, '1x: only 160 clears 150');
+    expect_close((float)$pooled['odds'][2]['rate'], 50.0, '2x: 160 and 80 clear 75');
+    expect_close((float)$pooled['odds'][3]['rate'], 50.0, '3x: 160 and 80 clear 50');
+    expect_close((float)$pooled['odds'][4]['rate'], 75.0, '4x: 160, 80 and 40 clear 37.5');
+    expect_eq((int)$pooled['odds'][4]['hits'], 3, 'hit count');
+
+    $a = $r['accounts'][0];
+    expect_eq($a['current_contracts'], 2, 'current configured contracts');
+    $odds = $a['win_day_odds'];
+    expect_close((float)$odds['rate'], 50.0, 'account odds at current 2 contracts');
+    expect_eq((int)$odds['hits'], 2, 'account hit days');
+    expect_eq((int)$odds['sample_days'], 4, 'account sample days');
+    expect_eq((int)$odds['contracts'], 2, 'odds contract count');
+    expect_eq($odds['source'], 'own', 'own history source');
+});
+
 test('lucid daily evaluation enforces 40% consistency before passing', function () {
     // Day profits: +2000, +1000, +1000, +1000. Target 1250 reached day 1,
     // but largest day / total profit only falls to 40% on day 4 (+5000 total).
