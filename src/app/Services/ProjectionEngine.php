@@ -713,6 +713,7 @@ class ProjectionEngine
         $balance = $anchor;
         $dailyNetByDate = [];
         $actualStart = $startDate;
+        $highWaterAtAsOf = $anchor;
 
         if (!$isPlanned) {
             $sumNet = 0.0;
@@ -733,6 +734,7 @@ class ProjectionEngine
                 }
             }
             $bal = $anchor - $sumNet - $sumTransfers;
+            $realHighWater = $bal;
             $d = new \DateTimeImmutable($startDate, new \DateTimeZone('UTC'));
             $asOfDate = new \DateTimeImmutable($asOf, new \DateTimeZone('UTC'));
             while ($d <= $asOfDate) {
@@ -743,6 +745,9 @@ class ProjectionEngine
                 $flow = (float)($actualTransfers[$ds] ?? 0.0);
                 $bal = round($bal + $tradeNet + $flow, 2);
                 $dailyBalances[$ds] = $bal;
+                if ($bal > $realHighWater) {
+                    $realHighWater = $bal;
+                }
                 if (isset($monthEndByDate[$ds])) {
                     $monthEndStates[$monthEndByDate[$ds]] = [
                         'balance' => $bal,
@@ -762,6 +767,7 @@ class ProjectionEngine
             $dailyBalances[$asOf] = $anchor;
             $balance = $anchor;
             $phaseAtAsOf = $phase;
+            $highWaterAtAsOf = max($realHighWater, $anchor);
         } else {
             $balance = $anchor;
             $phaseAtAsOf = $phase;
@@ -1067,6 +1073,12 @@ class ProjectionEngine
             'series_days' => count($series),
             'steps' => $stepsDisplay,
             'current_contracts' => $currentContracts,
+            'risk_state' => [
+                'balance' => $isPlanned ? $anchor : $anchor,
+                'phase' => $phaseAtAsOf,
+                'high_water' => $highWaterAtAsOf,
+                'eval_largest_profit' => $largestDayProfit,
+            ],
             'warnings' => $warnings,
             'eval_start' => $plan['eval_start'] !== null ? (float)$plan['eval_start'] : null,
             'eval_target' => $plan['eval_target'] !== null ? (float)$plan['eval_target'] : null,

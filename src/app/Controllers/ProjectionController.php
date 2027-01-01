@@ -6,6 +6,7 @@ namespace App\Controllers;
 use App\Models\Instrument;
 use App\Models\Projection;
 use App\Models\UserTablePreference;
+use App\Services\ProjectionAdvisor;
 use App\Services\ProjectionEngine;
 
 /**
@@ -79,6 +80,7 @@ class ProjectionController
             'defaultInstrumentId' => $ctx['default_instrument_id'],
             'asOf' => $ctx['as_of'],
             'historyStart' => ProjectionEngine::TIMELINE_START,
+            'riskOptions' => ProjectionAdvisor::riskOptions(),
         ]);
     }
 
@@ -223,6 +225,11 @@ class ProjectionController
 
         $savedAccounts = is_array($scenario['accounts'] ?? null) ? $scenario['accounts'] : [];
         $plans = ProjectionEngine::plans();
+        $riskLimitRaw = $scenario['risk_limit'] ?? ProjectionAdvisor::DEFAULT_RISK_LIMIT;
+        $riskLimit = is_numeric($riskLimitRaw) ? (float)$riskLimitRaw : ProjectionAdvisor::DEFAULT_RISK_LIMIT;
+        if (!in_array($riskLimit, ProjectionAdvisor::riskOptions(), true)) {
+            $riskLimit = ProjectionAdvisor::DEFAULT_RISK_LIMIT;
+        }
 
         $engineAccounts = [];
         $realForm = [];
@@ -362,8 +369,10 @@ class ProjectionController
             'default_instrument_id' => $defaultInstrumentId,
             'plans' => $plans,
             'engine_accounts' => $engineAccounts,
+            'risk_limit' => $riskLimit,
             'form' => [
                 'end' => $end,
+                'risk_limit' => $riskLimit,
                 'real' => $realForm,
                 'planned' => $plannedForm,
                 'planned_counter' => $plannedCounter,
@@ -389,6 +398,12 @@ class ProjectionController
         $end = ProjectionEngine::validDate($endRaw) && strcmp($endRaw, $asOf) >= 0
             ? $endRaw
             : (string)$base['default_end'];
+
+        $riskRaw = $post['risk_limit'] ?? ProjectionAdvisor::DEFAULT_RISK_LIMIT;
+        $riskLimit = is_numeric($riskRaw) ? (float)$riskRaw : ProjectionAdvisor::DEFAULT_RISK_LIMIT;
+        if (!in_array($riskLimit, ProjectionAdvisor::riskOptions(), true)) {
+            $riskLimit = ProjectionAdvisor::DEFAULT_RISK_LIMIT;
+        }
 
         $accounts = [];
         $postedReal = is_array($post['real'] ?? null) ? $post['real'] : [];
@@ -459,6 +474,7 @@ class ProjectionController
         $counter = max(0, min(999, (int)($post['planned_counter'] ?? 0)), $maxSuffix);
         return [
             'end' => $end,
+            'risk_limit' => $riskLimit,
             'accounts' => $accounts,
             'planned_counter' => $counter,
         ];
@@ -470,12 +486,48 @@ class ProjectionController
      */
     private function runEngine(array $ctx): array
     {
-        return ProjectionEngine::run([
+        $results = ProjectionEngine::run([
             'start' => ProjectionEngine::TIMELINE_START,
             'as_of' => $ctx['as_of'],
             'end' => $ctx['end'],
             'instruments' => $ctx['instruments'],
             'accounts' => $ctx['engine_accounts'],
         ]);
+        $riskLimit = (float)($ctx['risk_limit'] ?? ProjectionAdvisor::DEFAULT_RISK_LIMIT);
+        $payload = [
+            'risk_limit' => $riskLimit,
+            'as_of' => $ctx['as_of'],
+            'pool' => $results['win_day_stats']['obs_pooled'] ?? [],
+            'accounts' => array_map(static function (array $a): array {
+                return [
+                    'key' => $a['key'] ?? '',
+                    'name' => $a['name'] ?? '',
+                    'is_planned' => !empty($a['is_planned']),
+                    'initial_plan' => $a['initial_plan'] ?? '',
+                    'initial_plan_label' => $a['initial_plan_label'] ?? '',
+                    'start_date' => $a['start_date'] ?? '',
+                    'risk_state' => $a['risk_state'] ?? null,
+                ];
+            }, (array)$results['accounts']),
+        ];
+        $cacheKey = md5((string)json_encode($payload));
+        if (!is_array($_SESSION['projection_advisor_cache'] ?? null)) {
+            $_SESSION['projection_advisor_cache'] = [];
+        }
+        $cache = &$_SESSION['projection_advisor_cache'];
+        if (isset($cache[$cacheKey]) && is_array($cache[$cacheKey])) {
+            $advisor = $cache[$cacheKey];
+        } else {
+            $advisor = ProjectionAdvisor::advise(
+                (array)$results['accounts'],
+                (array)$results['win_day_stats'],
+                $riskLimit,
+                (string)$ctx['as_of']
+            );
+            $cache = array_slice($cache + [$cacheKey => $advisor], -6, null, true);
+        }
+        unset($cache);
+        $results['advisor'] = $advisor;
+        return $results;
     }
 }

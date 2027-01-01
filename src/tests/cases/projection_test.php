@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use App\Services\ProjectionAdvisor;
 use App\Services\ProjectionEngine;
 
 /**
@@ -193,6 +194,57 @@ test('win-day probability stats report pooled and account odds for 1-4 MNQ contr
     expect_eq((int)$odds['sample_days'], 4, 'account sample days');
     expect_eq((int)$odds['contracts'], 2, 'odds contract count');
     expect_eq($odds['source'], 'own', 'own history source');
+});
+
+test('contract size advisor recommends fastest size within risk cap and builds a ladder', function () {
+    $summaries = [[
+        'key' => 'real_test',
+        'name' => 'Test Flex Eval',
+        'is_planned' => false,
+        'initial_plan' => 'lucidflex_50k_eval',
+        'initial_plan_label' => 'LucidFlex 50K Evaluation',
+        'start_date' => '2026-12-02',
+        'risk_state' => [
+            'balance' => 50000.0,
+            'phase' => 'eval',
+            'high_water' => 50000.0,
+            'eval_largest_profit' => 0.0,
+        ],
+    ]];
+    $adv = ProjectionAdvisor::advise($summaries, ['obs_pooled' => [200.0]], 10.0, '2026-12-01');
+    expect_eq(count($adv['rows']), 1, 'one advised account');
+    $row = $adv['rows'][0];
+    expect_eq(count($row['options']), 4, 'four contract sizes for 50K Flex');
+    expect_eq($row['recommended_contracts'], 4, 'fastest size selected at zero breach risk');
+    expect_false($row['recommended_fallback'], 'within risk cap');
+    expect_close((float)$row['options'][4]['breach_risk'], 0.0, 'no breach in deterministic positive pool');
+    expect_eq((int)$row['options'][4]['median_days'], 9, '4x reaches first $2k payout in 9 days');
+    expect_eq((int)$row['options'][4]['median_pass_days'], 4, 'pass eval after 4 days');
+    expect_eq(count($row['ladder']), 1, 'same size across ladder range');
+    expect_eq((int)$row['ladder'][0]['contracts'], 4, 'ladder recommends 4x');
+    expect_eq($row['goal_label'], 'Eval → first $2,000 payout', 'goal label');
+});
+
+test('contract size advisor supports LDI 25K with max two contracts and $500 payout goal', function () {
+    $summaries = [[
+        'key' => 'real_ldi',
+        'name' => 'Test LDI 25K',
+        'is_planned' => false,
+        'initial_plan' => 'luciddaily_25k_eval',
+        'initial_plan_label' => 'LucidDaily 25K Intraday Evaluation',
+        'start_date' => '2026-12-02',
+        'risk_state' => [
+            'balance' => 25000.0,
+            'phase' => 'eval',
+            'high_water' => 25000.0,
+            'eval_largest_profit' => 0.0,
+        ],
+    ]];
+    $adv = ProjectionAdvisor::advise($summaries, ['obs_pooled' => [200.0]], 10.0, '2026-12-01');
+    $row = $adv['rows'][0];
+    expect_eq(count($row['options']), 2, 'only 1x and 2x for LDI');
+    expect_eq($row['recommended_contracts'], 2, '2x qualifies within cap');
+    expect_eq($row['goal_label'], 'Eval → first $500+ payout', 'LDI goal label');
 });
 
 test('lucid daily evaluation enforces 40% consistency before passing', function () {

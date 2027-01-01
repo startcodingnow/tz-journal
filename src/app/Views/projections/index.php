@@ -17,6 +17,8 @@ $realAccounts = (array)($form['real'] ?? []);
 $plannedAccounts = (array)($form['planned'] ?? []);
 $plannedCounter = (int)($form['planned_counter'] ?? 0);
 $end = (string)($form['end'] ?? '2027-12-31');
+$riskLimit = (float)($form['risk_limit'] ?? 10.0);
+$riskOptions = (array)($riskOptions ?? [5, 10, 15, 20, 25, 30]);
 
 $planOptions = static function (string $selected) use ($plans): string {
     $html = '';
@@ -89,6 +91,15 @@ $stepRow = static function (string $prefix, string $stepKey, array $step, int $d
                 <label class="field" style="max-width: 180px;">
                     <span>Projection end</span>
                     <input type="date" name="end" value="<?= e($end) ?>" min="<?= e($asOf) ?>">
+                </label>
+                <label class="field" style="max-width: 210px;">
+                    <span>Max breach risk <?= info_tip('Contract size advisor risk cap: maximum modelled probability of hitting the MLL before reaching the payout goal. The advisor recommends the fastest contract size within this limit.', 'below') ?></span>
+                    <select name="risk_limit">
+                        <?php foreach ($riskOptions as $ro): ?>
+                            <?php $rv = (float)$ro; ?>
+                            <option value="<?= e(rtrim(rtrim(number_format($rv, 2, '.', ''), '0'), '.')) ?>" <?= abs($rv - $riskLimit) < 0.001 ? 'selected' : '' ?>><?= e(rtrim(rtrim(number_format($rv, 1, '.', ''), '0'), '.')) ?>%</option>
+                        <?php endforeach; ?>
+                    </select>
                 </label>
                 <span class="muted small" style="max-width: 540px; align-self: center;">
                     Contract/instrument changes are effective-dated: add a step when you change size or instrument for an account.

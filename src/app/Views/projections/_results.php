@@ -7,6 +7,39 @@ $payouts = (array)($results['payouts'] ?? []);
 $asOf = (string)($summary['as_of'] ?? '');
 $end = (string)($summary['end'] ?? '');
 $start = (string)($summary['start'] ?? '2026-12-01');
+$advisor = (array)($results['advisor'] ?? []);
+$advisorRows = (array)($advisor['rows'] ?? []);
+$advisorByKey = [];
+foreach ($advisorRows as $arow) {
+    if (is_array($arow) && isset($arow['key'])) {
+        $advisorByKey[(string)$arow['key']] = $arow;
+    }
+}
+$ladderText = static function (array $bands): string {
+    if (!$bands) {
+        return '—';
+    }
+    if (count($bands) === 1) {
+        $b = (array)$bands[0];
+        return (int)$b['contracts'] . '&times; through $' . number_format((float)$b['from'], 0) . '&ndash;$' . number_format((float)$b['to'], 0);
+    }
+    $parts = [];
+    $n = count($bands);
+    foreach ($bands as $i => $b) {
+        $b = (array)$b;
+        $c = (int)$b['contracts'];
+        $from = (float)$b['from'];
+        $to = (float)$b['to'];
+        if ($i === 0) {
+            $parts[] = $c . '&times; below ~$' . number_format($to, 0);
+        } elseif ($i === $n - 1) {
+            $parts[] = $c . '&times; above ~$' . number_format($from, 0);
+        } else {
+            $parts[] = $c . '&times; ~$' . number_format($from, 0) . '&ndash;$' . number_format($to, 0);
+        }
+    }
+    return implode(' &middot; ', $parts);
+};
 
 $dateLabel = static function (string $ymd): string {
     $ts = strtotime($ymd);
@@ -133,6 +166,97 @@ $stepsLabel = static function (array $steps): string {
         </section>
     <?php endif; ?>
 
+    <?php if ($advisorRows): ?>
+        <section class="card advisor-card" style="margin-bottom: 18px;">
+            <div class="card-head">
+                <h2>Contract size advisor &mdash; 50K Flex &amp; LDI 25K</h2>
+                <span class="muted small">
+                    Bootstrap <?= (int)($advisor['trials'] ?? 0) ?> paths/option &middot;
+                    max breach risk <?= e(number_format((float)($advisor['risk_limit'] ?? 10.0), 1)) ?>% &middot;
+                    pooled 50K sample <?= (int)($advisor['sample_days'] ?? 0) ?> days
+                </span>
+            </div>
+            <div class="table-scroll">
+                <table class="table advisor-table">
+                    <thead>
+                    <tr>
+                        <th>Account / ladder</th>
+                        <th>Goal &amp; cushion</th>
+                        <?php for ($n = 1; $n <= 4; $n++): ?>
+                            <th class="num"><?= (int)$n ?>&times; MNQ</th>
+                        <?php endfor; ?>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($advisorRows as $row): ?>
+                        <?php
+                        $rec = (int)($row['recommended_contracts'] ?? 1);
+                        $rowPhase = (string)($row['phase'] ?? 'eval');
+                        $passDays = $row['pass_median_days'] ?? null;
+                        $passDate = $row['pass_date'] ?? null;
+                        ?>
+                        <tr>
+                            <td>
+                                <strong><?= e((string)$row['name']) ?></strong>
+                                <?php if (!empty($row['is_planned'])): ?><span class="chip chip-planned">planned</span><?php endif; ?>
+                                <div class="muted small">
+                                    <?= e((string)($row['plan_label'] ?? '')) ?> &middot;
+                                    <?= e($rowPhase === 'eval' ? 'Evaluation' : 'Funded') ?> &middot;
+                                    balance <?= fmt_money($row['balance'] ?? 0) ?>
+                                </div>
+                                <div class="advisor-suggest">
+                                    Suggested now: <strong><?= (int)$rec ?>&times; MNQ</strong>
+                                    <?php if (!empty($row['recommended_fallback'])): ?><span class="win-day-low">above risk cap</span><?php endif; ?>
+                                </div>
+                                <div class="advisor-ladder">Ladder: <?= $ladderText((array)($row['ladder'] ?? [])) ?></div>
+                            </td>
+                            <td>
+                                <div><?= e((string)($row['goal_label'] ?? '')) ?></div>
+                                <?php if ($passDays !== null): ?>
+                                    <div class="muted small">
+                                        Pass eval ~<?= (int)$passDays ?> days<?= $passDate !== null ? ' (~' . e($dateLabel((string)$passDate)) . ')' : '' ?>
+                                    </div>
+                                <?php endif; ?>
+                                <div class="muted small">
+                                    Cushion <?= fmt_money($row['cushion'] ?? 0) ?> &middot; floor <?= fmt_money($row['floor'] ?? 0) ?>
+                                </div>
+                            </td>
+                            <?php for ($n = 1; $n <= 4; $n++): ?>
+                                <?php $opt = $row['options'][$n] ?? null; ?>
+                                <?php if (!is_array($opt) || array_key_exists('reachable', $opt) && $opt['reachable'] === false): ?>
+                                    <td class="num"><span class="muted">&mdash;</span><div class="muted small">no $150 day</div></td>
+                                <?php else: ?>
+                                    <?php
+                                    $isRec = $n === $rec;
+                                    $tip = 'Success ' . number_format((float)($opt['success_rate'] ?? 0), 1) . '%'
+                                        . '; 10th-90th percentile '
+                                        . ($opt['p10_days'] !== null ? (int)$opt['p10_days'] . 'd' : '—') . '-'
+                                        . ($opt['p90_days'] !== null ? (int)$opt['p90_days'] . 'd' : '—');
+                                    ?>
+                                    <td class="num advisor-opt<?= $isRec ? ' advisor-rec' : '' ?>" title="<?= e($tip) ?>">
+                                        <div><strong><?= $opt['median_days'] !== null ? '~' . (int)$opt['median_days'] . 'd' : '&mdash;' ?></strong></div>
+                                        <div class="small"><?= e(number_format((float)($opt['breach_risk'] ?? 0), 1)) ?>% risk</div>
+                                        <?php if ($isRec): ?><div class="advisor-pick">recommended</div><?php endif; ?>
+                                    </td>
+                                <?php endif; ?>
+                            <?php endfor; ?>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-body muted small" style="padding: 6px 16px 12px;">
+                Bootstrap resamples observed daily per-contract results with replacement and applies each plan's MLL,
+                evaluation target, winning-day rule and payout rules. <strong>~days</strong> is the median simulated
+                trading days to the goal; <strong>risk</strong> is the share of simulated paths that hit the MLL before
+                the goal. Recommended = fastest option within the max breach risk. Assumes EOD floors and independent
+                days; intraday drawdown is not modelled. Low current sample (<?= (int)($advisor['sample_days'] ?? 0) ?> days)
+                means estimates will change as more trades arrive. If no size both reaches the goal and stays within the cap,
+                the advisor falls back to the lowest-risk size that can reach the goal and flags it <em>above risk cap</em>.
+            </div>
+        </section>
+    <?php endif; ?>
+
     <?php if (!$accounts): ?>
         <section class="card">
             <div class="empty" style="margin: 0; border: 0;">
@@ -160,6 +284,7 @@ $stepsLabel = static function (array $steps): string {
                         <th class="num">Locked floor <?= info_tip('Locked Max Loss Limit / floor after the account is funded (50K Flex: $50,100; 25K LDI: $25,100). Shown only after funding.', 'below-left') ?></th>
                         <th class="num">Cushion <?= info_tip('End balance minus the locked floor — the drawdown room remaining after funding.', 'below-left') ?></th>
                         <th class="num">Payout capacity <?= info_tip('Maximum amount requestable at the end of the horizon. Flex: min($2,000, 50% × (balance − $50,000)) with 5 × $150 winning days, positive cycle profit and $500 minimum. LDI: balance above the $26,100 buffer, minimum $500.', 'below-left') ?></th>
+                        <th class="num">Suggested size <?= info_tip('Contract size advisor recommendation now, using bootstrap max breach risk and the current account cushion/phase. See advisor card above for the full 1×–4× comparison and balance ladder.', 'below-left') ?></th>
                         <th class="num">Win-day odds <?= info_tip('Probability that a trading day reaches ≥ $150 net at the account\'s currently configured contract size, from its own 1 Dec 2026+ daily history (planned accounts use the pooled 50K sample). The card above shows all 1×–4× probabilities.', 'below-left') ?></th>
                         <th>Sample</th>
                     </tr>
@@ -270,6 +395,15 @@ $stepsLabel = static function (array $steps): string {
                                     <?php if ($capacityReason !== ''): ?>
                                         <div class="muted small"><?= e($capacityReason) ?></div>
                                     <?php endif; ?>
+                                <?php endif; ?>
+                            </td>
+                            <td class="num">
+                                <?php $adv = $advisorByKey[(string)$a['key']] ?? null; ?>
+                                <?php if (is_array($adv)): ?>
+                                    <div><strong><?= (int)($adv['recommended_contracts'] ?? 1) ?>&times;</strong></div>
+                                    <div class="muted small"><?= e(number_format((float)($advisor['risk_limit'] ?? 10.0), 0)) ?>% risk cap</div>
+                                <?php else: ?>
+                                    <span class="muted">&mdash;</span>
                                 <?php endif; ?>
                             </td>
                             <td class="num">
