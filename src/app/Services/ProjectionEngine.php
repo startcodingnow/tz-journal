@@ -405,7 +405,20 @@ class ProjectionEngine
 
         $tradingSet = array_fill_keys(self::tradingDays($start, $end), true);
         $months = self::months($start, $end);
-        $pooled = self::buildPooledHistory($accounts);
+        $sampleHistory = null;
+        if (array_key_exists('sample_history', $input) && is_array($input['sample_history'])) {
+            $sampleHistory = [];
+            foreach ($input['sample_history'] as $entry) {
+                if (is_array($entry) && self::validDate((string)($entry['date'] ?? ''))) {
+                    $sampleHistory[] = [
+                        'date' => (string)$entry['date'],
+                        'points' => (float)($entry['points'] ?? 0.0),
+                        'fee1' => (float)($entry['fee1'] ?? 0.0),
+                    ];
+                }
+            }
+        }
+        $pooled = $sampleHistory !== null ? $sampleHistory : self::buildPooledHistory($accounts);
 
         $ctx = [
             'start' => $start,
@@ -414,6 +427,7 @@ class ProjectionEngine
             'trading' => $tradingSet,
             'instruments' => $instruments,
             'pooled' => $pooled,
+            'sample_history' => $sampleHistory,
             'months' => $months,
         ];
 
@@ -426,7 +440,7 @@ class ProjectionEngine
                 $allEvents[] = $ev;
             }
         }
-        $winStats = self::winDayStats($accounts, $instruments);
+        $winStats = self::winDayStats($accounts, $instruments, $sampleHistory);
         foreach ($accountResults as &$ar) {
             $initialKey = (string)($ar['initial_plan'] ?? $ar['plan']);
             $winOdds = null;
@@ -434,13 +448,13 @@ class ProjectionEngine
                 $contracts = (int)($ar['current_contracts'] ?? 0);
                 $key = (string)$ar['key'];
                 $obs = null;
-                $source = 'own';
+                $source = !empty($winStats['sample_based']) ? 'sample' : 'own';
                 if (empty($ar['is_planned']) && isset($winStats['obs_by_key'][$key])) {
                     $obs = $winStats['obs_by_key'][$key];
                 }
                 if ($obs === null) {
                     $obs = $winStats['obs_pooled'] ?? [];
-                    $source = 'pooled';
+                    $source = !empty($winStats['sample_based']) ? 'sample' : 'pooled';
                 }
                 if ($contracts <= 0) {
                     $winOdds = ['rate' => null, 'hits' => 0, 'sample_days' => count($obs), 'contracts' => 0, 'source' => $source, 'reason' => 'No contracts selected'];
@@ -671,9 +685,17 @@ class ProjectionEngine
             $instruments
         );
 
-        $ownHistory = is_array($acc['history'] ?? null) ? $acc['history'] : [];
-        $series = $ownHistory ?: $pooled;
-        $seriesSource = $ownHistory ? 'own' : ($pooled ? 'pooled' : 'none');
+        $sampleHistory = array_key_exists('sample_history', $ctx) && is_array($ctx['sample_history'])
+            ? $ctx['sample_history']
+            : null;
+        if ($sampleHistory !== null) {
+            $series = $sampleHistory;
+            $seriesSource = $series ? 'sample' : 'none';
+        } else {
+            $ownHistory = is_array($acc['history'] ?? null) ? $acc['history'] : [];
+            $series = $ownHistory ?: $pooled;
+            $seriesSource = $ownHistory ? 'own' : ($pooled ? 'pooled' : 'none');
+        }
 
         $dailyBalances = [];
         $events = [];
@@ -1100,9 +1122,10 @@ class ProjectionEngine
      *
      * @param array<int, array<string, mixed>> $accounts
      * @param array<int, array<string, mixed>> $instruments
+     * @param array<int, array<string, mixed>>|null $sampleHistory selected lead-history override
      * @return array<string, mixed>
      */
-    private static function winDayStats(array $accounts, array $instruments): array
+    private static function winDayStats(array $accounts, array $instruments, ?array $sampleHistory = null): array
     {
         $pointValue = 2.0;
         foreach ($instruments as $inst) {
@@ -1110,6 +1133,26 @@ class ProjectionEngine
                 $pointValue = (float)$inst['point_value'];
                 break;
             }
+        }
+        if ($sampleHistory !== null) {
+            $obsPooled = [];
+            foreach ($sampleHistory as $h) {
+                $obsPooled[] = (float)($h['points'] ?? 0.0) * $pointValue - (float)($h['fee1'] ?? 0.0);
+            }
+            $rows = [];
+            $pooledRow = null;
+            if ($obsPooled) {
+                $pooledRow = self::buildWinDayRow('lead_sample', 'Lead history sample', $obsPooled, $pointValue, true);
+                $rows[] = $pooledRow;
+            }
+            return [
+                'rows' => $rows,
+                'pooled' => $pooledRow,
+                'obs_pooled' => $obsPooled,
+                'obs_by_key' => [],
+                'sample_based' => true,
+                'point_value' => $pointValue,
+            ];
         }
         $rows = [];
         $byKey = [];
@@ -1145,6 +1188,7 @@ class ProjectionEngine
                 'pooled' => null,
                 'obs_pooled' => [],
                 'obs_by_key' => [],
+                'sample_based' => false,
                 'point_value' => $pointValue,
             ];
         }
@@ -1156,6 +1200,7 @@ class ProjectionEngine
             'pooled' => $pooled,
             'obs_pooled' => $obsPooled,
             'obs_by_key' => $obsByKey,
+            'sample_based' => false,
             'point_value' => $pointValue,
         ];
     }

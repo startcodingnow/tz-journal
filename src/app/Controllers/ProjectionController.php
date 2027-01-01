@@ -80,6 +80,7 @@ class ProjectionController
             'defaultInstrumentId' => $ctx['default_instrument_id'],
             'asOf' => $ctx['as_of'],
             'historyStart' => ProjectionEngine::TIMELINE_START,
+            'leadEarliest' => $ctx['lead_earliest'] ?? ProjectionEngine::TIMELINE_START,
             'riskOptions' => ProjectionAdvisor::riskOptions(),
         ]);
     }
@@ -97,6 +98,14 @@ class ProjectionController
         $defaultEnd = ProjectionEngine::DEFAULT_END;
         if (strcmp($defaultEnd, $asOf) < 0) {
             $defaultEnd = $asOf;
+        }
+        $leadTimeline = Projection::leadTimeline($userId);
+        $leadEarliest = $historyStart;
+        if ($leadTimeline) {
+            $candidate = (string)($leadTimeline[0]['effective_from'] ?? '');
+            if (ProjectionEngine::validDate($candidate)) {
+                $leadEarliest = $candidate;
+            }
         }
 
         $instruments = [];
@@ -123,6 +132,8 @@ class ProjectionController
         $transferData = Projection::transfersData($userId, $ids, $historyStart, $asOf);
 
         $realAccounts = [];
+        $activeSampleDays = 0;
+        $activeSampleTrades = 0;
         foreach ($accountRows as $account) {
             $id = (int)$account['id'];
             $info = $tradeData[$id] ?? [
@@ -174,6 +185,12 @@ class ProjectionController
                 ];
             }
 
+            $tradeCount = 0;
+            foreach ($info['daily'] as $day) {
+                $tradeCount += (int)($day['trades'] ?? 0);
+            }
+            $activeSampleDays += count($info['history']);
+            $activeSampleTrades += $tradeCount;
             $realAccounts[] = [
                 'key' => 'real_' . $id,
                 'id' => $id,
@@ -192,12 +209,17 @@ class ProjectionController
                 'actual_transfers' => $transferData[$id] ?? [],
                 'history' => $info['history'],
                 'history_days' => count($info['history']),
+                'trade_count' => $tradeCount,
             ];
         }
 
         return [
+            'user_id' => $userId,
             'as_of' => $asOf,
             'history_start' => $historyStart,
+            'lead_earliest' => $leadEarliest,
+            'active_sample_days' => $activeSampleDays,
+            'active_sample_trades' => $activeSampleTrades,
             'default_end' => $defaultEnd,
             'instruments' => $instruments,
             'default_instrument_id' => $defaultInstrumentId,
@@ -229,6 +251,29 @@ class ProjectionController
         $riskLimit = is_numeric($riskLimitRaw) ? (float)$riskLimitRaw : ProjectionAdvisor::DEFAULT_RISK_LIMIT;
         if (!in_array($riskLimit, ProjectionAdvisor::riskOptions(), true)) {
             $riskLimit = ProjectionAdvisor::DEFAULT_RISK_LIMIT;
+        }
+        $sampleModes = ['lead_full', 'lead_dec', 'active_dec', 'lead_custom'];
+        $sampleModeRaw = (string)($scenario['sample_mode'] ?? 'lead_full');
+        $sampleMode = in_array($sampleModeRaw, $sampleModes, true) ? $sampleModeRaw : 'lead_full';
+        $leadEarliest = (string)($base['lead_earliest'] ?? ProjectionEngine::TIMELINE_START);
+        if (!ProjectionEngine::validDate($leadEarliest)) {
+            $leadEarliest = ProjectionEngine::TIMELINE_START;
+        }
+        $sampleFromRaw = trim((string)($scenario['sample_from'] ?? ''));
+        $customFrom = ProjectionEngine::validDate($sampleFromRaw) ? $sampleFromRaw : $leadEarliest;
+        if (strcmp($customFrom, $leadEarliest) < 0) {
+            $customFrom = $leadEarliest;
+        }
+        if (strcmp($customFrom, $asOf) > 0) {
+            $customFrom = $asOf;
+        }
+        $sampleFrom = match ($sampleMode) {
+            'lead_full' => $leadEarliest,
+            'lead_dec', 'active_dec' => ProjectionEngine::TIMELINE_START,
+            'lead_custom' => $customFrom,
+        };
+        if (strcmp($sampleFrom, $asOf) > 0) {
+            $sampleFrom = $asOf;
         }
 
         $engineAccounts = [];
@@ -362,8 +407,14 @@ class ProjectionController
         $plannedCounter = max($savedCounter, $maxKey);
 
         return [
+            'user_id' => (int)($base['user_id'] ?? 0),
             'as_of' => $asOf,
             'history_start' => ProjectionEngine::TIMELINE_START,
+            'lead_earliest' => $leadEarliest,
+            'active_sample_days' => (int)($base['active_sample_days'] ?? 0),
+            'active_sample_trades' => (int)($base['active_sample_trades'] ?? 0),
+            'sample_mode' => $sampleMode,
+            'sample_from' => $sampleFrom,
             'end' => $end,
             'instruments' => $instruments,
             'default_instrument_id' => $defaultInstrumentId,
@@ -373,6 +424,8 @@ class ProjectionController
             'form' => [
                 'end' => $end,
                 'risk_limit' => $riskLimit,
+                'sample_mode' => $sampleMode,
+                'sample_from' => $sampleFrom,
                 'real' => $realForm,
                 'planned' => $plannedForm,
                 'planned_counter' => $plannedCounter,
@@ -403,6 +456,21 @@ class ProjectionController
         $riskLimit = is_numeric($riskRaw) ? (float)$riskRaw : ProjectionAdvisor::DEFAULT_RISK_LIMIT;
         if (!in_array($riskLimit, ProjectionAdvisor::riskOptions(), true)) {
             $riskLimit = ProjectionAdvisor::DEFAULT_RISK_LIMIT;
+        }
+        $sampleModes = ['lead_full', 'lead_dec', 'active_dec', 'lead_custom'];
+        $sampleModeRaw = (string)($post['sample_mode'] ?? 'lead_full');
+        $sampleMode = in_array($sampleModeRaw, $sampleModes, true) ? $sampleModeRaw : 'lead_full';
+        $leadEarliest = (string)($base['lead_earliest'] ?? ProjectionEngine::TIMELINE_START);
+        if (!ProjectionEngine::validDate($leadEarliest)) {
+            $leadEarliest = ProjectionEngine::TIMELINE_START;
+        }
+        $sampleFromRaw = trim((string)($post['sample_from'] ?? ''));
+        $sampleFrom = ProjectionEngine::validDate($sampleFromRaw) ? $sampleFromRaw : $leadEarliest;
+        if (strcmp($sampleFrom, $leadEarliest) < 0) {
+            $sampleFrom = $leadEarliest;
+        }
+        if (strcmp($sampleFrom, $asOf) > 0) {
+            $sampleFrom = $asOf;
         }
 
         $accounts = [];
@@ -475,6 +543,8 @@ class ProjectionController
         return [
             'end' => $end,
             'risk_limit' => $riskLimit,
+            'sample_mode' => $sampleMode,
+            'sample_from' => $sampleFrom,
             'accounts' => $accounts,
             'planned_counter' => $counter,
         ];
@@ -486,13 +556,63 @@ class ProjectionController
      */
     private function runEngine(array $ctx): array
     {
-        $results = ProjectionEngine::run([
+        $asOf = (string)$ctx['as_of'];
+        $sampleMode = (string)($ctx['sample_mode'] ?? 'lead_full');
+        $sampleFrom = (string)($ctx['sample_from'] ?? ProjectionEngine::TIMELINE_START);
+        $sampleHistory = null;
+        $sampleMeta = [
+            'mode' => $sampleMode,
+            'label' => 'Lead history — full',
+            'from' => $sampleFrom,
+            'to' => $asOf,
+            'active_days' => 0,
+            'trades' => 0,
+            'periods' => 0,
+            'warnings' => [],
+        ];
+        if ($sampleMode === 'active_dec') {
+            $sampleMeta['label'] = 'Active accounts — since 1 Dec 2026 (own history)';
+            $sampleMeta['from'] = ProjectionEngine::TIMELINE_START;
+            $sampleMeta['active_days'] = (int)($ctx['active_sample_days'] ?? 0);
+            $sampleMeta['trades'] = (int)($ctx['active_sample_trades'] ?? 0);
+            if ($sampleMeta['active_days'] < 20) {
+                $sampleMeta['warnings'][] = 'Small active-account sample — percentages are noisy.';
+            }
+        } else {
+            $lead = Projection::leadHistory((int)($ctx['user_id'] ?? 0), $sampleFrom, $asOf);
+            $sampleHistory = (array)$lead['history'];
+            $sampleMeta['from'] = $sampleFrom;
+            $sampleMeta['active_days'] = (int)$lead['active_days'];
+            $sampleMeta['trades'] = (int)$lead['trade_count'];
+            $sampleMeta['periods'] = count((array)$lead['periods']);
+            $sampleMeta['first_trade_date'] = $lead['first_trade_date'];
+            $sampleMeta['last_trade_date'] = $lead['last_trade_date'];
+            if ($sampleMode === 'lead_dec') {
+                $sampleMeta['label'] = 'Lead history — since 1 Dec 2026';
+            } elseif ($sampleMode === 'lead_custom') {
+                $sampleMeta['label'] = 'Lead history — custom start (' . $sampleFrom . ')';
+            } else {
+                $sampleMeta['label'] = 'Lead history — full';
+            }
+            if ((int)$lead['active_days'] === 0) {
+                $sampleMeta['warnings'][] = 'No lead-account trades in this sample window.';
+            } elseif ((int)$lead['active_days'] < 20) {
+                $sampleMeta['warnings'][] = 'Small lead-history sample — estimates are noisy.';
+            }
+        }
+
+        $engineInput = [
             'start' => ProjectionEngine::TIMELINE_START,
-            'as_of' => $ctx['as_of'],
+            'as_of' => $asOf,
             'end' => $ctx['end'],
             'instruments' => $ctx['instruments'],
             'accounts' => $ctx['engine_accounts'],
-        ]);
+        ];
+        if ($sampleHistory !== null) {
+            $engineInput['sample_history'] = $sampleHistory;
+        }
+        $results = ProjectionEngine::run($engineInput);
+        $results['sample_meta'] = $sampleMeta;
         $riskLimit = (float)($ctx['risk_limit'] ?? ProjectionAdvisor::DEFAULT_RISK_LIMIT);
         $payload = [
             'risk_limit' => $riskLimit,

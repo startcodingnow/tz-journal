@@ -196,6 +196,26 @@ test('win-day probability stats report pooled and account odds for 1-4 MNQ contr
     expect_eq($odds['source'], 'own', 'own history source');
 });
 
+test('selected lead sample_history overrides account history and win-day stats source', function () {
+    $in = proj_test_input([
+        'plan' => 'lucidflex_50k_funded',
+        'anchor_balance' => 50000.0,
+        'history' => [['date' => '2026-12-02', 'points' => 1000.0, 'fee1' => 0.0]],
+    ], [
+        'end' => '2026-12-02',
+        'sample_history' => [['date' => '2026-03-30', 'points' => 50.0, 'fee1' => 0.0]],
+    ]);
+    $r = ProjectionEngine::run($in);
+    $a = $r['accounts'][0];
+    expect_eq($a['series_source'], 'sample', 'forecast uses selected sample series');
+    expect_eq((int)$a['series_days'], 1, 'selected sample has one day');
+    expect_close((float)$a['end_balance'], 50100.0, 'sample +50 pts × $2 = +$100 (not own +$2000)');
+    expect_eq(count($r['win_day_stats']['rows']), 1, 'single selected-sample row');
+    expect_eq($r['win_day_stats']['rows'][0]['name'], 'Lead history sample', 'selected sample row name');
+    expect_eq((int)$r['win_day_stats']['rows'][0]['sample_days'], 1, 'selected sample days');
+    expect_eq($a['win_day_odds']['source'], 'sample', 'account win-day odds use selected sample');
+});
+
 test('contract size advisor recommends fastest size within risk cap and builds a ladder', function () {
     $summaries = [[
         'key' => 'real_test',

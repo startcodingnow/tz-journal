@@ -19,6 +19,15 @@ $plannedCounter = (int)($form['planned_counter'] ?? 0);
 $end = (string)($form['end'] ?? '2027-12-31');
 $riskLimit = (float)($form['risk_limit'] ?? 10.0);
 $riskOptions = (array)($riskOptions ?? [5, 10, 15, 20, 25, 30]);
+$sampleMode = (string)($form['sample_mode'] ?? 'lead_full');
+$sampleFrom = (string)($form['sample_from'] ?? $historyStart);
+$leadEarliest = (string)($leadEarliest ?? $historyStart);
+$sampleModeLabels = [
+    'lead_full' => 'Lead history — full (from ' . $leadEarliest . ')',
+    'lead_dec' => 'Lead history — since 1 Dec 2026',
+    'active_dec' => 'Active accounts — since 1 Dec 2026 (own history)',
+    'lead_custom' => 'Lead history — custom start',
+];
 
 $planOptions = static function (string $selected) use ($plans): string {
     $html = '';
@@ -70,9 +79,11 @@ $stepRow = static function (string $prefix, string $stepKey, array $step, int $d
 <div class="notice">
     <strong>How this works:</strong> actual results from <strong><?= e($historyStart) ?></strong> through
     <strong><?= e($asOf) ?></strong> are included for real accounts, then the forecast continues forward.
-    The historical sample uses only trades from 1 Dec 2026 onward in active non-sim accounts
-    (breached/archived accounts excluded). Each follower account is modelled separately.
-    Real accounts appear automatically; future planned accounts can be added below.
+    <strong>Historical sample:</strong> defaults to the full lead-account history (including breached lead
+    periods, excluding follower copies and Sim leads), and can be switched below to lead history since
+    1 Dec 2026, active accounts with own history, or a custom lead-history start date.
+    The projection timeline stays anchored at 1 Dec 2026. Real accounts appear automatically; future
+    planned accounts can be added below.
 </div>
 
 <form method="post" action="<?= url('/projections') ?>" id="projectionForm"
@@ -91,6 +102,18 @@ $stepRow = static function (string $prefix, string $stepKey, array $step, int $d
                 <label class="field" style="max-width: 180px;">
                     <span>Projection end</span>
                     <input type="date" name="end" value="<?= e($end) ?>" min="<?= e($asOf) ?>">
+                </label>
+                <label class="field" style="max-width: 320px;">
+                    <span>Historical sample <?= info_tip('Lead-history modes use only the lead account effective on each date from the Accounts lead timeline (includes breached lead accounts, excludes followers and Sim leads). Active accounts mode uses each active account\'s own Dec 2026+ trades, matching the earlier model.', 'below') ?></span>
+                    <select name="sample_mode">
+                        <?php foreach ($sampleModeLabels as $smKey => $smLabel): ?>
+                            <option value="<?= e((string)$smKey) ?>" <?= $sampleMode === (string)$smKey ? 'selected' : '' ?>><?= e((string)$smLabel) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label class="field" style="max-width: 180px;">
+                    <span>Custom sample start <?= info_tip('Used only when Historical sample = Lead history — custom start. Cannot be earlier than the first lead-history entry.', 'below') ?></span>
+                    <input type="date" name="sample_from" value="<?= e($sampleFrom) ?>" min="<?= e($leadEarliest) ?>" max="<?= e($asOf) ?>">
                 </label>
                 <label class="field" style="max-width: 210px;">
                     <span>Max breach risk <?= info_tip('Contract size advisor risk cap: maximum modelled probability of hitting the MLL before reaching the payout goal. The advisor recommends the fastest contract size within this limit.', 'below') ?></span>

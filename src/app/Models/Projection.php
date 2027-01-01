@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Services\LeadTimeline;
 use App\Services\ProjectionEngine;
 
 /**
@@ -159,4 +160,110 @@ class Projection
         }
         return $out;
     }
+
+    /**
+     * Decorated lead-account timeline excluding Sim accounts.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function leadTimeline(int $userId): array
+    {
+        $decorated = LeadTimeline::decorate(AccountLeadHistory::forUser($userId));
+        $out = [];
+        foreach ($decorated as $entry) {
+            if (ProjectionEngine::isSim([
+                'name' => (string)($entry['account_name'] ?? ''),
+                'provider' => (string)($entry['provider'] ?? ''),
+            ])) {
+                continue;
+            }
+            $out[] = $entry;
+        }
+        return $out;
+    }
+
+    /**
+     * Daily lead-only per-contract history from the lead timeline, clipped to
+     * an ET date window. Includes breached lead accounts; excludes followers.
+     *
+     * @return array<string, mixed>
+     */
+    public static function leadHistory(int $userId, string $fromDate, string $toDate): array
+    {
+        $timeline = self::leadTimeline($userId);
+        $segments = LeadTimeline::clip($timeline, $fromDate, $toDate, $toDate);
+        $et = new \DateTimeZone('America/New_York');
+        $utc = new \DateTimeZone('UTC');
+        $daily = [];
+        $periods = [];
+        $tradeCount = 0;
+        if ($segments) {
+            $stmt = db()->prepare(
+                'SELECT t.exit_at, t.quantity, t.gross_pnl, t.commission, i.point_value
+                 FROM trades t
+                 JOIN instruments i ON i.id = t.instrument_id
+                 WHERE t.user_id = ? AND t.is_open = 0 AND t.account_id = ?
+                   AND t.exit_at >= ? AND t.exit_at <= ?
+                 ORDER BY t.exit_at ASC, t.id ASC'
+            );
+            foreach ($segments as $seg) {
+                $segFrom = (string)$seg['from'];
+                $segTo = (string)$seg['to'];
+                $boundsFrom = et_day_bounds_utc($segFrom);
+                $boundsTo = et_day_bounds_utc($segTo);
+                if ($boundsFrom === null || $boundsTo === null) {
+                    continue;
+                }
+                $stmt->execute([$userId, (int)$seg['account_id'], $boundsFrom[0], $boundsTo[1]]);
+                $segTrades = 0;
+                $segDays = [];
+                foreach ($stmt->fetchAll() as $row) {
+                    $date = (new \DateTimeImmutable((string)$row['exit_at'], $utc))->setTimezone($et)->format('Y-m-d');
+                    $qty = max(1, (int)$row['quantity']);
+                    $pointValue = (float)$row['point_value'];
+                    if ($pointValue <= 0.0) {
+                        $pointValue = 1.0;
+                    }
+                    $points = (float)$row['gross_pnl'] / $qty / $pointValue;
+                    $fee1 = (float)$row['commission'] / $qty;
+                    if (!isset($daily[$date])) {
+                        $daily[$date] = ['points' => 0.0, 'fee1' => 0.0];
+                    }
+                    $daily[$date]['points'] += $points;
+                    $daily[$date]['fee1'] += $fee1;
+                    $segTrades++;
+                    $segDays[$date] = true;
+                }
+                $tradeCount += $segTrades;
+                $periods[] = [
+                    'account_id' => (int)$seg['account_id'],
+                    'account_name' => (string)($seg['account_name'] ?? ''),
+                    'from' => $segFrom,
+                    'to' => $segTo,
+                    'trades' => $segTrades,
+                    'days' => count($segDays),
+                ];
+            }
+        }
+        ksort($daily);
+        $history = [];
+        foreach ($daily as $date => $day) {
+            $history[] = [
+                'date' => (string)$date,
+                'points' => (float)$day['points'],
+                'fee1' => (float)$day['fee1'],
+            ];
+        }
+        return [
+            'history' => $history,
+            'trade_count' => $tradeCount,
+            'active_days' => count($history),
+            'periods' => $periods,
+            'from' => $segments ? (string)$segments[0]['from'] : null,
+            'to' => $segments ? (string)$segments[count($segments) - 1]['to'] : null,
+            'first_trade_date' => $history ? (string)$history[0]['date'] : null,
+            'last_trade_date' => $history ? (string)$history[count($history) - 1]['date'] : null,
+        ];
+    }
+
 }

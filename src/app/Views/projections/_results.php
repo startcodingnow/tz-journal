@@ -7,6 +7,12 @@ $payouts = (array)($results['payouts'] ?? []);
 $asOf = (string)($summary['as_of'] ?? '');
 $end = (string)($summary['end'] ?? '');
 $start = (string)($summary['start'] ?? '2026-12-01');
+$sampleMeta = (array)($results['sample_meta'] ?? []);
+$sampleLabel = (string)($sampleMeta['label'] ?? 'Selected sample');
+$sampleFrom = (string)($sampleMeta['from'] ?? $start);
+$sampleDays = (int)($sampleMeta['active_days'] ?? 0);
+$sampleTrades = (int)($sampleMeta['trades'] ?? 0);
+$sampleWarnings = (array)($sampleMeta['warnings'] ?? []);
 $advisor = (array)($results['advisor'] ?? []);
 $advisorRows = (array)($advisor['rows'] ?? []);
 $advisorByKey = [];
@@ -70,11 +76,16 @@ $stepsLabel = static function (array $steps): string {
     <div class="projection-banner">
         <span class="chip">Timeline <?= e($dateLabel($start)) ?> → <?= e($dateLabel($end)) ?></span>
         <span class="chip">Actual through <?= e($dateLabel($asOf)) ?></span>
+        <span class="chip">Sample: <?= e($sampleLabel) ?></span>
         <span class="muted small">
-            Historical sample: trades from 1 Dec 2026 onward in active non-sim accounts only.
-            Each account is projected separately; future months repeat its active-day history.
+            <?= e($sampleFrom) ?> &rarr; <?= e($asOf) ?> &middot; <?= $sampleDays ?> active day<?= $sampleDays === 1 ? '' : 's' ?>
+            <?php if ($sampleTrades > 0): ?>&middot; <?= $sampleTrades ?> trade<?= $sampleTrades === 1 ? '' : 's' ?><?php endif; ?>
+            <?php if ((int)($sampleMeta['periods'] ?? 0) > 0): ?>&middot; <?= (int)$sampleMeta['periods'] ?> lead period<?= (int)$sampleMeta['periods'] === 1 ? '' : 's' ?><?php endif; ?>
         </span>
     </div>
+    <?php foreach ($sampleWarnings as $sampleWarning): ?>
+        <div class="notice"><?= e((string)$sampleWarning) ?></div>
+    <?php endforeach; ?>
 
     <div class="stat-grid">
         <div class="stat-tile">
@@ -112,7 +123,7 @@ $stepsLabel = static function (array $steps): string {
         <section class="card win-day-card" style="margin-bottom: 18px;">
             <div class="card-head">
                 <h2>50K Flex — $150 winning-day probability</h2>
-                <span class="muted small">Daily net &ge; $150 &middot; MNQ $2/pt &middot; commissions included &middot; active non-sim 50K accounts from 1 Dec 2026 &middot; updates with new trades</span>
+                <span class="muted small">Daily net &ge; $150 &middot; MNQ $2/pt &middot; commissions included &middot; sample: <?= e($sampleLabel) ?> &middot; updates with new trades</span>
             </div>
             <div class="table-scroll">
                 <table class="table win-day-table">
@@ -161,7 +172,7 @@ $stepsLabel = static function (array $steps): string {
                 means 2 observed account-days would have reached $150 at that contract size.
                 Required net points per contract: <?= e(implode(' / ', array_map(static fn (int $n): string => number_format(150.0 / (2 * $n), 2), [1, 2, 3, 4]))) ?>
                 for 1&times;&ndash;4&times; MNQ. Small samples (under 20 active days) are noisy &mdash; percentages will
-                change as more trades from 1 Dec 2026 onward are imported.
+                change as more trades are imported into the selected sample (<?= e($sampleLabel) ?>).
             </div>
         </section>
     <?php endif; ?>
@@ -173,7 +184,7 @@ $stepsLabel = static function (array $steps): string {
                 <span class="muted small">
                     Bootstrap <?= (int)($advisor['trials'] ?? 0) ?> paths/option &middot;
                     max breach risk <?= e(number_format((float)($advisor['risk_limit'] ?? 10.0), 1)) ?>% &middot;
-                    pooled 50K sample <?= (int)($advisor['sample_days'] ?? 0) ?> days
+                    sample: <?= e($sampleLabel) ?> &middot; <?= (int)($advisor['sample_days'] ?? 0) ?> days
                 </span>
             </div>
             <div class="table-scroll">
@@ -246,7 +257,7 @@ $stepsLabel = static function (array $steps): string {
                 </table>
             </div>
             <div class="card-body muted small" style="padding: 6px 16px 12px;">
-                Bootstrap resamples observed daily per-contract results with replacement and applies each plan's MLL,
+                Bootstrap resamples observed daily per-contract results from the selected sample with replacement and applies each plan's MLL,
                 evaluation target, winning-day rule and payout rules. <strong>~days</strong> is the median simulated
                 trading days to the goal; <strong>risk</strong> is the share of simulated paths that hit the MLL before
                 the goal. Recommended = fastest option within the max breach risk. Assumes EOD floors and independent
@@ -413,7 +424,7 @@ $stepsLabel = static function (array $steps): string {
                                     <div class="muted small">
                                         @ <?= (int)($winOdds['contracts'] ?? 0) ?>&times; &middot;
                                         <?= (int)($winOdds['hits'] ?? 0) ?>/<?= (int)($winOdds['sample_days'] ?? 0) ?>
-                                        <?= ($winOdds['source'] ?? 'own') === 'pooled' ? ' &middot; pooled' : '' ?>
+                                        <?= ($winOdds['source'] ?? 'own') === 'pooled' ? ' &middot; pooled' : (($winOdds['source'] ?? 'own') === 'sample' ? ' &middot; lead sample' : '') ?>
                                     </div>
                                 <?php else: ?>
                                     <span class="muted">&mdash;</span>
@@ -423,7 +434,11 @@ $stepsLabel = static function (array $steps): string {
                                 <?php endif; ?>
                             </td>
                             <td class="muted small">
-                                <?= e((string)($a['series_source'] === 'own' ? 'own' : ($a['series_source'] === 'pooled' ? 'pooled' : 'none'))) ?>
+                                <?php
+                                $ss = (string)($a['series_source'] ?? 'none');
+                                $ssLabel = $ss === 'sample' ? 'lead sample' : ($ss === 'own' ? 'own' : ($ss === 'pooled' ? 'pooled' : 'none'));
+                                ?>
+                                <?= e($ssLabel) ?>
                                 &middot; <?= (int)($a['series_days'] ?? 0) ?> day<?= (int)($a['series_days'] ?? 0) === 1 ? '' : 's' ?>
                             </td>
                         </tr>
