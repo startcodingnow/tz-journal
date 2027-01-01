@@ -114,7 +114,7 @@ $stepsLabel = static function (array $steps): string {
                                 <?php $odd = (array)($row['odds'][$n] ?? []); ?>
                                 <td class="num">
                                     <strong><?= e(number_format((float)($odd['rate'] ?? 0.0), 1)) ?>%</strong>
-                                    <div class="muted small"><?= (int)($odd['hits'] ?? 0) ?>/<?= (int)$row['sample_days'] ?></div>
+                                    <div class="muted small"><?= (int)($odd['hits'] ?? 0) ?> of <?= (int)$row['sample_days'] ?> days</div>
                                 </td>
                             <?php endfor; ?>
                         </tr>
@@ -124,6 +124,8 @@ $stepsLabel = static function (array $steps): string {
             </div>
             <div class="card-body muted small" style="padding: 6px 16px 12px;">
                 Empirical daily hit rate: a day qualifies when net P&amp;L with the chosen contract count is at least $150.
+                The percentage is qualifying days &divide; sample days &mdash; e.g. <strong>2 of 19 days = 10.5%</strong>
+                means 2 observed account-days would have reached $150 at that contract size.
                 Required net points per contract: <?= e(implode(' / ', array_map(static fn (int $n): string => number_format(150.0 / (2 * $n), 2), [1, 2, 3, 4]))) ?>
                 for 1&times;&ndash;4&times; MNQ. Small samples (under 20 active days) are noisy &mdash; percentages will
                 change as more trades from 1 Dec 2026 onward are imported.
